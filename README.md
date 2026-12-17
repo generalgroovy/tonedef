@@ -6,11 +6,20 @@ Learn guitar and bass theory on an interactive fretboard. Generate practice patt
 
 ToneDef is the main guitar project. Useful melody contours from Guitar Practice Generator and practice cards from GeneralGroovy are included here; those older apps remain references.
 
-## Engineering overview
+## Architecture and design
 
-- **Musical modelling:** seeded pattern generation combines scale, rhythm, string and fret constraints while preserving locked notes and events.
-- **Interactive audio:** a JavaScript fretboard and Web Audio playback connect musical structure to direct note, slide and bend controls.
-- **State and recovery:** version-compatible projects, validated JSON imports, undo/redo and browser-storage recovery preserve editable work.
+A guitarist can play the same pitch on different strings. ToneDef therefore keeps the **string and fret** with each note. [The project model](src/model.js) uses `midiOf()` to derive pitch from that position and the open-string tuning. This preserves a fingering for the fretboard and tab while giving analysis and playback a pitch to work with.
+
+**Follow a generated phrase**
+
+1. [The app](src/app.js) captures the current project and sends a candidate to a [Web Worker](src/generation-worker.js). The worker runs generation, randomisation or practice generation away from the interface.
+2. [The generator](src/generator.js) uses a seed, musical constraints and playable positions to build events. A locked event fixes its notes in place and constrains the search. If the requested contour cannot fit those locks and ranges, the generator can explain the conflict.
+3. Before committing the result to history, the app compares the live project with its starting snapshot. If the player edited a note during generation, the late result is discarded. This is the cost of letting editing continue during a search.
+4. [The audio layer](src/audio.js) turns the events into a `playbackPlan()` and schedules voices against the Web Audio clock. [Expression controls](src/expression.js) support edits such as slides and bends.
+
+[The project model](src/model.js) also validates imports and keeps undo and redo history. Browser storage recovery is covered under [Saved work and recovery](#saved-work-and-recovery).
+
+[Music tests](tests/music.test.mjs) · [Expression tests](tests/expression.test.mjs)
 
 [Project overview](https://generalgroovy.web.app/apps/tonedef/) · [Architecture and rebuild guide](docs/REBUILD.md)
 
