@@ -465,8 +465,7 @@ function refreshPlayingBoard() {
   const label = $(".board-context");
   if (label) label.textContent = `${playingId ? "Playing · " : ""}${event ? nameOf(event) : "—"}`;
   if ($('.reference-readout')) $('.reference-readout').textContent = referenceName();
-  boardObserver?.disconnect();
-  boardObserver?.observe($("#fretboard"));
+  observeBoard();
   drawChordShape();
   recall.mount(simpleWorkspace());
 }
@@ -522,11 +521,44 @@ function board() {
 }
 
 let boardObserver;
+function observeBoard() {
+  boardObserver?.disconnect();
+  boardObserver = new ResizeObserver(drawChordShape);
+  const scroll = $(".board-scroll");
+  boardObserver.observe(scroll);
+  boardObserver.observe($("#fretboard"));
+  scroll.addEventListener("scroll", updateNeckNavigation, { passive: true });
+}
+
+function updateNeckNavigation() {
+  const nav = $(".neck-navigation"), scroll = $(".board-scroll");
+  if (!nav || !scroll) return;
+  const limit = scroll.scrollWidth - scroll.clientWidth;
+  nav.hidden = limit <= 2;
+  if (nav.hidden) return;
+  nav.querySelector('[data-neck-pan="-1"]').setAttribute("aria-disabled", scroll.scrollLeft <= 1);
+  nav.querySelector('[data-neck-pan="1"]').setAttribute("aria-disabled", scroll.scrollLeft >= limit - 1);
+
+  // Count a fret when its centre clears the pinned string labels.
+  const left = scroll.querySelector(".string-label").getBoundingClientRect().right;
+  const right = scroll.getBoundingClientRect().right;
+  const visible = [...scroll.querySelectorAll(".fret-number")].filter(cell => {
+    const rect = cell.getBoundingClientRect();
+    const centre = rect.left + rect.width / 2;
+    return centre >= left && centre <= right;
+  });
+  const frets = visible.filter(cell => !cell.querySelector("b")).map(cell => cell.firstChild.textContent);
+  const end = visible.find(cell => cell.querySelector("b"));
+  const range = frets.length > 1 ? "Frets " + frets[0] + "–" + frets.at(-1) : frets.length ? "Fret " + frets[0] : "";
+  const label = [end?.querySelector("b").textContent, range].filter(Boolean).join(" · ");
+  const status = nav.querySelector("span");
+  if (status.textContent !== label) status.textContent = label;
+}
+
 function drawChordShape() {
   const neck = document.getElementById('fretboard');
   if (!neck) return;
-  const navigation = document.querySelector('.neck-navigation');
-  if (navigation) navigation.hidden = neck.parentElement.scrollWidth <= neck.parentElement.clientWidth + 2;
+  updateNeckNavigation();
   neck.classList.toggle('left-handed', project().settings.leftHanded);
   neck.querySelector('.chord-shape')?.remove();
   const segments = chordSegments(boardEvent(), stringsOf(project().settings).reverse());
@@ -756,7 +788,7 @@ function render() {
   const scrolls = [...document.querySelectorAll('.board-scroll,.matrix-scroll,.timeline')].map((el) => [el.className, el.scrollLeft, el.scrollTop]);
   const p = project(), s = p.settings, e = current();
   const reference = referenceName();
-  $("#app").innerHTML = `<header class="topbar"><a class="brand" href="./" aria-label="ToneDef home" ${hint("ToneDef · guitar and bass workspace by GeneralGroovy")}><span class="brand-icon">t<span>d</span></span></a><div class="project-title"><input id="project-title" aria-label="Project name" maxlength="120" value="${esc(p.title)}"></div><div class="header-actions"><button data-action="undo" ${!history.past.length ? "disabled" : ""} aria-label="Undo" ${hint("Undo · Ctrl/Command+Z")}>Undo</button><button data-action="redo" ${!history.future.length ? "disabled" : ""} aria-label="Redo" ${hint("Redo · Ctrl/Command+Shift+Z")}>Redo</button><button id="playButton" class="primary" data-action="play" aria-pressed="${player.running}">${playLabel()}</button><button data-action="stop" aria-label="Stop playback">■ Stop</button><button data-action="projects">Projects</button><button data-action="settings" ${hint("Instrument, generation, rhythm, sound and display settings.")}>Settings</button><button class="help-trigger" data-action="help" aria-label="Help and keyboard shortcuts">?</button></div></header><main><section class="context-bar" aria-label="Key and interval reference"><div class="context-fields">${field("tonic")}${collectionControl()}</div><div class="key-tones" aria-label="Current key tones">${pcsFor(s.keyMask).map((pc) => `<button data-key-pc="${pc}" data-pc="${pc}" title="Remove ${pretty(TONICS[pc])} from key" style="--note-color:${s[`color${mod(pc - s.tonic)}`]}">${pretty(spellPitch(60 + pc, s).replace(/\d+$/, ""))}</button>`).join("") || "<span>No key tones</span>"}${!(s.keyMask & (1 << s.tonic)) ? '<span class="warning-text">Tonic outside collection</span>' : ""}</div><div class="reference-row">${field("colorReference")}<span class="reference-readout">${esc(reference)}</span></div></section><div class="workspace">${exercisePanel()}<section class="panel fretboard-panel"><h1 class="sr-only">Fretboard</h1><div class="board-bar"><div class="segmented" aria-label="Editor mode"><button id="mode-chord" data-mode="chord" aria-pressed="${editorMode() === "chord"}">Chord</button><button id="mode-melody" data-mode="melody" aria-pressed="${editorMode() === "melody"}">Melody</button></div><div class="segmented small" aria-label="Fretboard tool"><button id="tool-notes" data-tool="notes" aria-pressed="${tool === "notes"}" ${hint("Click a fret to edit a note. Chord mode keeps one note per string; another click removes it.")}>Edit notes</button><button id="tool-explore" data-tool="explore" aria-pressed="${tool === "explore"}" ${hint("Play without changing the pattern. Hold and drag horizontally to slide or vertically to bend. Keyboard: hold Space/Enter, then arrows; release to stop.")}>Explore</button><button id="tool-key" data-tool="key" aria-pressed="${tool === "key"}" ${hint("Edit the pitch-class collection without changing notes. Right-click / Shift+F10 also edits the key.")}>Edit key</button></div><label class="hear-toggle"><input type="checkbox" data-setting="audition" ${s.audition ? "checked" : ""}> Hear clicks</label>${randomBox("audition")}${editorMode() === "melody" ? field("append", "Append") : ""}<button id="half-step-labels" data-action="half-step-labels" aria-pressed="${halfStepLabels}" ${hint("Show numeric half-step distances on the fretboard, relative to the selected Reference. Tonic and chord-root values are modulo 12; a pinned MIDI reference gives signed distances including octaves.")}>½ steps</button><span class="board-context">${e?.locked ? "▣ Locked · " : ""}${esc(e ? nameOf(e) : "—")}${halfStepLabels ? s.colorReference === "pinned" ? " · signed ½ steps" : " · mod 12" : ""}</span>${help("Fretboard", "Arrow keys move; Enter or Space toggles a note; Shift+F10 changes key membership. Small neutral discs are outside the key; rings are key tones; filled squares are pattern positions; a white ring marks the current step. A small home dot marks the tonic. Dashed filled squares are pattern notes outside the key. × marks a muted string. The chosen reference determines interval colors. Lines connect chord positions across physical strings; dashed spans cross muted strings. They do not indicate barres or voice leading.")}</div><div class="fretboard-guide"><output id="expression-readout" aria-live="off"></output><details class="gesture-help"><summary>Info</summary><p>Hold a note and move sideways to slide along its string; move vertically to bend up to two semitones. 100 cents = one semitone. The first movement chooses the gesture. Release to stop; Escape cancels. Enable Hear clicks for sound. Use the scrollbar below the neck to pan on touch.</p><p>Explore keyboard: hold Space or Enter and use ← → to slide by a fret, ↑ ↓ to raise or release a bend in quarter-semitone steps. Arrow keys alone move focus. In Edit, Enter or Space toggles a note. Right-click / Shift+F10 edits the key.</p><p><strong>Filled squares = positions used in your pattern.</strong> A white ring marks the current step. Medium rings = key tones. Small neutral discs = outside the key. A home dot marks the tonic. Dashed filled squares are pattern notes outside the key. Colors show intervals from the selected Reference; the numbered legend below explains them.</p></details></div>${board()}${noteLegend(p)}${simpleWorkspace() ? recall.view() : ''}<div class="neck-navigation" hidden><button data-neck-pan="-1" aria-label="Scroll fretboard left">←</button><button data-neck-pan="1" aria-label="Scroll fretboard right">→</button></div><div class="interval-legend" aria-label="Interval color key in half steps"><span class="unit">½ steps</span>${INTERVALS.map((name, i) => `<span class="interval-key" style="--note-color:${s[`color${i}`]}" ${hint(`${i} half steps · ${name}. Interval color is repeated each octave.`)} tabindex="0"><i></i><b>${i}</b><small>${name}</small></span>`).join("")}</div></section>${timeline()}<div class="theory-row">${inspector()}${toolsPanel()}${intervalWorkspace(intervalContext(p), s, intervalPair)}${transition()}</div></div>${settings()}<footer><span ${hint("Twelve-tone equal temperament; A4 = 440 Hz. Frequency ratio for n half steps is 2^(n/12).")} tabindex="0">12-TET · A4 440 Hz</span><button data-action="export-json" ${hint("Export your project as JSON. Projects otherwise stay in this browser.")}>Backup ↗</button></footer></main><dialog id="modal"></dialog>`;
+  $("#app").innerHTML = `<header class="topbar"><a class="brand" href="./" aria-label="ToneDef home" ${hint("ToneDef · guitar and bass workspace by GeneralGroovy")}><span class="brand-icon">t<span>d</span></span></a><div class="project-title"><input id="project-title" aria-label="Project name" maxlength="120" value="${esc(p.title)}"></div><div class="header-actions"><button data-action="undo" ${!history.past.length ? "disabled" : ""} aria-label="Undo" ${hint("Undo · Ctrl/Command+Z")}>Undo</button><button data-action="redo" ${!history.future.length ? "disabled" : ""} aria-label="Redo" ${hint("Redo · Ctrl/Command+Shift+Z")}>Redo</button><button id="playButton" class="primary" data-action="play" aria-pressed="${player.running}">${playLabel()}</button><button data-action="stop" aria-label="Stop playback">■ Stop</button><button data-action="projects">Projects</button><button data-action="settings" ${hint("Instrument, generation, rhythm, sound and display settings.")}>Settings</button><button class="help-trigger" data-action="help" aria-label="Help and keyboard shortcuts">?</button></div></header><main><section class="context-bar" aria-label="Key and interval reference"><div class="context-fields">${field("tonic")}${collectionControl()}</div><div class="key-tones" aria-label="Current key tones">${pcsFor(s.keyMask).map((pc) => `<button data-key-pc="${pc}" data-pc="${pc}" title="Remove ${pretty(TONICS[pc])} from key" style="--note-color:${s[`color${mod(pc - s.tonic)}`]}">${pretty(spellPitch(60 + pc, s).replace(/\d+$/, ""))}</button>`).join("") || "<span>No key tones</span>"}${!(s.keyMask & (1 << s.tonic)) ? '<span class="warning-text">Tonic outside collection</span>' : ""}</div><div class="reference-row">${field("colorReference")}<span class="reference-readout">${esc(reference)}</span></div></section><div class="workspace">${exercisePanel()}<section class="panel fretboard-panel"><h1 class="sr-only">Fretboard</h1><div class="board-bar"><div class="segmented" aria-label="Editor mode"><button id="mode-chord" data-mode="chord" aria-pressed="${editorMode() === "chord"}">Chord</button><button id="mode-melody" data-mode="melody" aria-pressed="${editorMode() === "melody"}">Melody</button></div><div class="segmented small" aria-label="Fretboard tool"><button id="tool-notes" data-tool="notes" aria-pressed="${tool === "notes"}" ${hint("Click a fret to edit a note. Chord mode keeps one note per string; another click removes it.")}>Edit notes</button><button id="tool-explore" data-tool="explore" aria-pressed="${tool === "explore"}" ${hint("Play without changing the pattern. Hold and drag horizontally to slide or vertically to bend. Keyboard: hold Space/Enter, then arrows; release to stop.")}>Explore</button><button id="tool-key" data-tool="key" aria-pressed="${tool === "key"}" ${hint("Edit the pitch-class collection without changing notes. Right-click / Shift+F10 also edits the key.")}>Edit key</button></div><label class="hear-toggle"><input type="checkbox" data-setting="audition" ${s.audition ? "checked" : ""}> Hear clicks</label>${randomBox("audition")}${editorMode() === "melody" ? field("append", "Append") : ""}<button id="half-step-labels" data-action="half-step-labels" aria-pressed="${halfStepLabels}" ${hint("Show numeric half-step distances on the fretboard, relative to the selected Reference. Tonic and chord-root values are modulo 12; a pinned MIDI reference gives signed distances including octaves.")}>½ steps</button><span class="board-context">${e?.locked ? "▣ Locked · " : ""}${esc(e ? nameOf(e) : "—")}${halfStepLabels ? s.colorReference === "pinned" ? " · signed ½ steps" : " · mod 12" : ""}</span>${help("Fretboard", "Arrow keys move; Enter or Space toggles a note; Shift+F10 changes key membership. Small neutral discs are outside the key; rings are key tones; filled squares are pattern positions; a white ring marks the current step. A small home dot marks the tonic. Dashed filled squares are pattern notes outside the key. × marks a muted string. The chosen reference determines interval colors. Lines connect chord positions across physical strings; dashed spans cross muted strings. They do not indicate barres or voice leading.")}</div><div class="fretboard-guide"><output id="expression-readout" aria-live="off"></output><details class="gesture-help"><summary>Info</summary><p>Hold a note and move sideways to slide along its string; move vertically to bend up to two semitones. 100 cents = one semitone. The first movement chooses the gesture. Release to stop; Escape cancels. Enable Hear clicks for sound. Use the scrollbar below the neck to pan on touch.</p><p>Explore keyboard: hold Space or Enter and use ← → to slide by a fret, ↑ ↓ to raise or release a bend in quarter-semitone steps. Arrow keys alone move focus. In Edit, Enter or Space toggles a note. Right-click / Shift+F10 edits the key.</p><p><strong>Filled squares = positions used in your pattern.</strong> A white ring marks the current step. Medium rings = key tones. Small neutral discs = outside the key. A home dot marks the tonic. Dashed filled squares are pattern notes outside the key. Colors show intervals from the selected Reference; the numbered legend below explains them.</p></details></div>${board()}${noteLegend(p)}${simpleWorkspace() ? recall.view() : ''}<div class="neck-navigation" hidden><button data-neck-pan="-1" aria-label="Scroll fretboard left">←</button><span role="status" aria-atomic="true"></span><button data-neck-pan="1" aria-label="Scroll fretboard right">→</button></div><div class="interval-legend" aria-label="Interval color key in half steps"><span class="unit">½ steps</span>${INTERVALS.map((name, i) => `<span class="interval-key" style="--note-color:${s[`color${i}`]}" ${hint(`${i} half steps · ${name}. Interval color is repeated each octave.`)} tabindex="0"><i></i><b>${i}</b><small>${name}</small></span>`).join("")}</div></section>${timeline()}<div class="theory-row">${inspector()}${toolsPanel()}${intervalWorkspace(intervalContext(p), s, intervalPair)}${transition()}</div></div>${settings()}<footer><span ${hint("Twelve-tone equal temperament; A4 = 440 Hz. Frequency ratio for n half steps is 2^(n/12).")} tabindex="0">12-TET · A4 440 Hz</span><button data-action="export-json" ${hint("Export your project as JSON. Projects otherwise stay in this browser.")}>Backup ↗</button></footer></main><dialog id="modal"></dialog>`;
   if(workspaceMode()==='practice') {
     document.querySelector('.fretboard-panel').insertAdjacentHTML('beforeend',`<section id="practice-stage" class="practice-stage" aria-label="Current practice step"><div class="practice-pulse"><strong id="practice-phase" role="status">Ready</strong><span id="practice-beat" aria-live="off"></span><span id="practice-scope"></span></div>${stepGuide(p,p.events.indexOf(e),e?nameOf(e):'')}</section>`);
     const range=practiceFocus.range();
@@ -777,9 +809,7 @@ function render() {
     const body = panel?.querySelector('.dock-body') ?? panel;
     if (body) body.scrollTop = top;
   }
-  boardObserver?.disconnect();
-  boardObserver = new ResizeObserver(drawChordShape);
-  boardObserver.observe(document.getElementById('fretboard'));
+  observeBoard();
   drawChordShape();
   if (playingId) refreshPlayingBoard();
   prepareHelp($("#app"));
@@ -952,7 +982,9 @@ document.addEventListener("click", (event) => {
     }
     if (target.dataset.neckPan) {
       const scroll = $(".board-scroll");
-      scroll.scrollBy({ left: Number(target.dataset.neckPan) * scroll.clientWidth * 0.65, behavior: "smooth" });
+      if (target.getAttribute("aria-disabled") === "true") return;
+      const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+      scroll.scrollBy({ left: Number(target.dataset.neckPan) * scroll.clientWidth * 0.65, behavior });
       return;
     }
     if (target.dataset.intervalFrom !== undefined) {
@@ -1351,19 +1383,16 @@ document.addEventListener("keydown", (event) => {
     let next = null;
     if (event.key === "ArrowUp") next = `s${index + 1}:${fret}`;
     if (event.key === "ArrowDown") next = `s${index - 1}:${fret}`;
-    if (event.key === "ArrowLeft")
-      next = `${stringId}:${fret + (s.leftHanded ? 1 : -1)}`;
-    if (event.key === "ArrowRight")
-      next = `${stringId}:${fret + (s.leftHanded ? -1 : 1)}`;
+    if (event.key === "ArrowLeft") next = target.previousElementSibling?.dataset.pos ?? target.dataset.pos;
+    if (event.key === "ArrowRight") next = target.nextElementSibling?.dataset.pos ?? target.dataset.pos;
     if (event.key === "Home") next = `${stringId}:${s.capo}`;
+    if (event.key === "End") next = `${stringId}:${Math.max(s.capo, s.fretMax)}`;
     if (next) {
       event.preventDefault();
       const button = document.querySelector(`[data-pos="${next}"]`);
       if (button) {
-        target.tabIndex = -1;
-        button.tabIndex = 0;
-        button.focus();
-        focusPos = next;
+        button.focus({ preventScroll: true });
+        button.scrollIntoView({ block: "nearest", inline: "nearest" });
       }
       return;
     }
@@ -1392,7 +1421,13 @@ document.addEventListener("keydown", (event) => {
   }
 });
 document.addEventListener("focusin", (event) => {
-  if (event.target.dataset.pos) focusPos = event.target.dataset.pos;
+  const fret = event.target;
+  if (!fret.dataset.pos) return;
+  // Keep one Tab stop even when focus entered via a pointer or assistive technology.
+  const previous = document.querySelector('.fret[tabindex="0"]');
+  if (previous && previous !== fret) previous.tabIndex = -1;
+  fret.tabIndex = 0;
+  focusPos = fret.dataset.pos;
 });
 let dragged = null;
 document.addEventListener("dragstart", (event) => {
