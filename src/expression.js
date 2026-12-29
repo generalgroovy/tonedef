@@ -55,7 +55,7 @@ export function installExpression({ settings, tool, blocked, describe, error, hi
     });
     const base = midiOf({ stringId, fret: Number(fret) }, s);
     const g = active = { button, pointer, x, y, points, base, pitch: base, mode: '', keyboard, voice: null };
-    onAttack(base);
+    onAttack(base, stringId);
     hideHelp();
     document.querySelector('#fretboard')?.classList.add('expressing');
     show(g);

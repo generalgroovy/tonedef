@@ -1,116 +1,266 @@
-import {stringsOf, midiOf} from './model.js';
-import {mod, spellPitch, pretty} from './theory.js';
-export const RECALL_INTERVALS = ['a unison','a minor second','a major second','a minor third','a major third','a perfect fourth','a tritone','a perfect fifth','a minor sixth','a major sixth','a minor seventh','a major seventh'];
-const esc = v => String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
-const name = (midi,s,octave=false) => pretty(spellPitch(midi,s)).replace(octave ? /$^/ : /-?\d+$/,'');
+import { stringsOf, stringNumber } from './model.js';
+import { spellPitch, pretty } from './theory.js';
+import { recallTargets, RECALL_INTERVALS, judgeRecall, newRound, recordAttempt, advanceRound } from './recall-round.js';
 
-// Recall uses the displayed instrument. It does not generate or rewrite music.
-export function recallTargets(project, kind) {
-  const s=project.settings, visible=[];
-  for (const string of stringsOf(s).filter(string=>string.enabled)) {
-    const frets=new Set([s.capo,...Array.from({length:Math.max(0,s.fretMax-Math.max(s.capo,s.fretMin)+1)},(_,i)=>Math.max(s.capo,s.fretMin)+i)]);
-    for (const fret of frets) visible.push(string.open+fret);
-  }
-  if (kind==='melody') {
-    const sounded=project.events.filter(event=>event.notes.length);
-    if (!sounded.length || sounded.some(event=>event.notes.length!==1)) return {targets:[],reason:'Choose a single-note pattern to recall a melody. Chords can be explored in Studio.'};
-    const targets=sounded.map(event=>({midi:midiOf(event.notes[0],s),exact:true}));
-    if (targets.some(target=>!visible.includes(target.midi))) return {targets:[],reason:'Some melody pitches are outside the visible, enabled strings. Widen the fret window in Settings, then try again.'};
-    return {targets,reason:''};
-  }
-  const pcs=[...new Set(visible.map(midi=>mod(midi)))].filter(pc=>s.keyMask&(1<<pc)).sort((a,b)=>mod(a-s.tonic)-mod(b-s.tonic));
-  return {targets:pcs.map(pc=>({midi:kind==='intervals'?60+s.tonic+mod(pc-s.tonic):visible.find(midi=>mod(midi)===pc),exact:false,interval:mod(pc-s.tonic)})),reason:'No key tones are visible on enabled strings. Choose a scale or widen the fret window.'};
-}
-export function judgeRecall(target, midi) {
-  return Number.isInteger(midi) && (target.exact ? target.midi===midi : mod(target.midi)===mod(midi));
-}
+export { recallTargets, RECALL_INTERVALS, judgeRecall };
 
-export function createRecall({project,audition,beforeListen}) {
-  let kind='notes',hidden=false,active=false,complete=false,targets=[],index=0,tries=0,solved=0,firstTry=0,feedback='',correct=false,signature='';
-  const current=()=>targets[index];
+const name = (midi, settings, octave = false) => {
+  const pitch = pretty(spellPitch(midi, settings));
+  return octave ? pitch : pitch.replace(/-?\d+$/, '');
+};
+const exercises = { notes: 'Find notes', intervals: 'Find intervals', ear: 'Match by ear', melody: 'Recall melody' };
+
+export function createRecall({ project, passage, audition, beforeListen, stopAudition }) {
+  let kind = 'notes', stringId = '', hidden = false, signature = '';
+  let round = null, complete = false, feedback = '', hint = null;
+  const active = () => !!round && !complete;
+  const current = () => round.targets[round.index];
+  const settings = () => project().settings;
+  const firstTry = () => round.solved - round.missed.length;
+  const selectedString = () => kind === 'melody' ? '' : stringId;
+  const strings = () => stringsOf(settings()).filter(string => string.enabled);
+  const number = id => stringNumber(settings(), id);
+  const byId = id => document.getElementById(id);
+
   function context() {
-    const p=project(),s=p.settings;
-    return JSON.stringify([kind,s.tonic,s.keyMask,s.capo,s.fretMin,s.fretMax,stringsOf(s),kind==='melody'?p.events.map(event=>event.notes.map(note=>[note.stringId,note.fret])):null]);
+    const s = settings(), range = passage();
+    return JSON.stringify([kind, selectedString(), s.tonic, s.keyMask, s.capo, s.fretMin, s.fretMax,
+      stringsOf(s), !!range, kind === 'melody' && [range, project().events.map(e => e.notes.map(n => [n.stringId, n.fret]))]]);
   }
-  function reset() {active=false;complete=false;targets=[];index=0;tries=0;solved=0;firstTry=0;feedback='';correct=false;signature=context();}
-  function start() {
-    reset(); const result=recallTargets(project(),kind); targets=result.targets;
-    if(!targets.length){feedback=result.reason;return;}
-    if(kind==='ear'&&project().settings.volume===0){feedback='Sound is muted. Use Turn sound on above the neck, then start again.';return;}
-    if(kind!=='melody') for(let i=targets.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[targets[i],targets[j]]=[targets[j],targets[i]];}
-    active=true;
-    if(kind==='ear'){hidden=true;beforeListen();audition(current().midi);}
+  function reset() {
+    if (round) stopAudition();
+    round = hint = null;
+    complete = false;
+    feedback = '';
+    signature = context();
+  }
+  function start(review) {
+    const missed = review ? round.missed : null;
+    reset();
+    const { targets, reason } = missed ? { targets: missed } :
+      recallTargets(project(), kind, { stringId: selectedString(), range: passage() });
+    if (!targets.length) { feedback = reason; return; }
+    if (kind === 'ear' && settings().volume === 0) {
+      feedback = 'Sound is muted. Turn sound on above the neck, then start again.';
+      return;
+    }
+    if (kind !== 'melody') {
+      for (let i = targets.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [targets[i], targets[j]] = [targets[j], targets[i]];
+      }
+    }
+    beforeListen();
+    round = newRound(targets, review);
+    if (kind === 'ear') {
+      hidden = true;
+      audition(current().midi);
+    }
   }
   function prompt() {
-    const target=current(),s=project().settings;
-    if(kind==='melody') return `Recall note ${index+1} of ${targets.length}`;
-    if(kind==='ear') return `Match the sound · any octave`;
-    if(kind==='intervals') return `Find ${RECALL_INTERVALS[target.interval]} above ${name(60+s.tonic,s)} · ${target.interval} half steps`;
-    return `Find ${name(target.midi,s)} · any octave`;
+    const target = current(), s = settings();
+    if (kind === 'melody') return `Recall note ${round.index + 1} of ${round.targets.length} · step ${target.step}`;
+    if (kind === 'ear') return 'Match the sound · any octave';
+    if (kind === 'intervals') {
+      const steps = target.interval === 1 ? '1 half step' : target.interval + ' half steps';
+      return `Find ${RECALL_INTERVALS[target.interval]} above ${name(60 + s.tonic, s)} · ${steps}`;
+    }
+    return `Find ${name(target.midi, s)} · any octave`;
   }
-  function content() {
-    return `<div class="recall-options"><label for="recall-kind">Exercise<select id="recall-kind"><option value="notes" ${kind==='notes'?'selected':''}>Find notes</option><option value="intervals" ${kind==='intervals'?'selected':''}>Find intervals</option><option value="ear" ${kind==='ear'?'selected':''}>Match by ear</option><option value="melody" ${kind==='melody'?'selected':''}>Recall melody</option></select></label><label class="recall-hide"><input id="recall-hidden" type="checkbox" ${hidden?'checked':''}>Hide hints</label></div>
-      ${active?`<p class="recall-prompt">${esc(prompt())}</p><p class="recall-instruction">${kind==='melody'?'Match the exact pitch on any string. Rests are skipped; timing is not scored.':kind==='intervals'?'Tap the neck. Octave-equivalent answers count; the interval is measured from home.':kind==='ear'?'Hear the target, then find it on the neck. The target comes from your current scale. Hear it again whenever you need.':'Tap a matching note on the neck.'}</p>`:complete?`<p class="recall-prompt">Round complete · ${firstTry} / ${solved} first try</p>`:'<p class="recall-instruction">Find a note, work out an interval, match a sound, or recall your melody. Hide hints when you are ready.</p>'}
-      <p id="recall-feedback" class="recall-feedback" role="status" aria-live="polite">${esc(feedback)}</p>
-      <div class="recall-actions">${active?`<button id="recall-hear" data-recall-action="hear">Hear target</button><button id="recall-next" data-recall-action="next" ${correct?'':'disabled'}>${index===targets.length-1?'Finish round':'Next →'}</button><button data-recall-action="stop">End</button>`:`<button id="recall-start" data-recall-action="start">${complete?'Try again':'Start challenge'}</button>`}</div>${active?`<small class="recall-score">${solved} solved · ${firstTry} first try · this session</small>`:''}`;
+  function instructions() {
+    if (kind === 'melody') {
+      const range = passage();
+      const scope = range && (range.min !== 1 || range.max !== project().events.length)
+        ? `Steps ${range.min}–${range.max}` : 'Whole pattern';
+      return scope + '. Match the exact pitch on any enabled string. Rests are skipped.';
+    }
+    if (kind === 'ear') return 'Listen, then find the scale note on the neck. Replay the sound as often as you like.';
+    if (kind === 'intervals') return 'Count from your home note. A matching note in any octave counts.';
+    return 'Find each scale note on the neck. Hide hints to test your memory.';
   }
-  function update() {
-    const body=document.getElementById('recall-body'); if(!body)return;
-    const focus=document.activeElement?.id;
-    body.innerHTML=content();
-    if(focus?.startsWith('recall-'))document.getElementById(focus)?.focus({preventScroll:true});
-    mount(true);
+
+  // The settings stay in the lesson. The live question stays beside the neck,
+  // so touch players can hear, answer and advance without scrolling between panels.
+  function options() {
+    return `<div class="recall-options">
+      <label>Exercise<select id="recall-kind">${Object.entries(exercises).map(([id, label]) =>
+        `<option value="${id}" ${kind === id ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+      ${kind === 'melody' ? '' : `<label>String<select id="recall-string"><option value="">All enabled</option>${
+        strings().reverse().map(string => `<option value="${string.id}" ${stringId === string.id ? 'selected' : ''}>String ${number(string.id)}${active() && hidden ? '' : ' · ' + name(string.open + settings().capo, settings(), true)}</option>`).join('')
+      }</select></label>`}
+      <label class="recall-hide"><input id="recall-hidden" type="checkbox" ${hidden ? 'checked' : ''}>Hide hints</label>
+    </div>
+    <p class="recall-instruction">${instructions()}</p>
+    ${round ? '<button id="recall-return" data-recall-action="return">Go to challenge ↓</button>' :
+      `<p id="recall-feedback" class="recall-feedback" role="status">${feedback}</p>
+       <button id="recall-start" data-recall-action="start">Start challenge</button>`}`;
+  }
+  function stageMarkup() {
+    if (complete) {
+      const misses = round.missed.length;
+      return `<div><p class="recall-prompt">${round.review ? 'Review' : 'Round'} complete · ${firstTry()} / ${round.solved} first try</p>
+        <p class="recall-result">${misses ? 'Repeat just the notes you missed or asked to see.' : 'All correct on the first try. Try another string or key.'}</p></div>
+        <div class="recall-actions">
+          ${misses ? `<button class="primary" id="recall-review" data-recall-action="review">Review missed (${misses})</button>` : ''}
+          <button id="recall-start" data-recall-action="start">Try again</button>
+          <button id="recall-stop" data-recall-action="stop">Done</button>
+        </div>`;
+    }
+    const progress = `${round.review ? 'Review · ' : ''}${round.index + 1} / ${round.targets.length}`;
+    const scope = selectedString() ? 'String ' + number(stringId) : kind === 'melody' ? 'Exact pitch' : 'Any enabled string';
+    return `<div class="recall-question">
+      <small class="recall-score">${progress} · ${scope} · <span></span></small>
+      <p class="recall-prompt" id="recall-prompt">${prompt()}</p>
+      <p id="recall-feedback" class="recall-feedback" role="status" aria-atomic="true"></p></div>
+      <div class="recall-actions">
+        <button id="recall-hear" data-recall-action="hear" aria-describedby="recall-prompt">Hear target</button>
+        <button id="recall-hint" data-recall-action="hint">Show me</button>
+        <button class="primary" id="recall-next" data-recall-action="next">${round.index === round.targets.length - 1 ? 'Finish round' : 'Next →'}</button>
+        <button id="recall-stop" data-recall-action="stop">End</button>
+      </div>`;
+  }
+
+  function paintAnswer() {
+    const stage = byId('recall-stage');
+    byId('recall-feedback').textContent = feedback;
+    byId('recall-next').disabled = !round.correct;
+    byId('recall-hint').disabled = round.correct;
+    stage.querySelector('.recall-score span').textContent = `${round.solved} solved · ${firstTry()} first try`;
+    stage.dataset.result = round.correct ? 'correct' : hint ? 'hint' : feedback ? 'retry' : '';
+    document.querySelectorAll('.recall-answer').forEach(button => button.classList.remove('recall-answer'));
+    if (hint) {
+      const button = document.querySelector(`[data-pos="${hint.stringId}:${hint.fret}"]`);
+      button?.classList.add('recall-answer');
+    }
   }
   function mount(enabled) {
-    const mask=!!(enabled&&active&&hidden&&document.getElementById('recall')?.open);
-    document.body.classList.toggle('recalling-hidden',mask);
-    for(const node of document.querySelectorAll('.fret')) {
-      node.dataset.recallLabel ||= node.getAttribute('aria-label');
-      node.setAttribute('aria-label',mask?node.dataset.recallLabel.match(/string \d+, fret \d+/)?.[0]??'Fret position':node.dataset.recallLabel);
-      if(mask)node.setAttribute('aria-pressed','false');
-      else node.setAttribute('aria-pressed',String(node.classList.contains('selected')));
+    const details = byId('recall');
+    if (!enabled || !details?.open) {
+      if (round) reset();
     }
-    for(const node of document.querySelectorAll('.learning-strip,.learning-feedback,.learning-chord,.note-state-legend,.simple-panel .timeline,.simple-pattern-actions,#pattern-info,#step-guide')) {
-      node.hidden=mask;
+    const mask = active() && hidden;
+    document.body.classList.toggle('recalling-hidden', mask);
+    for (const node of document.querySelectorAll('.fret')) {
+      if (mask) {
+        node.dataset.recallLabel ||= node.getAttribute('aria-label');
+        node.setAttribute('aria-label', node.dataset.recallLabel.match(/string \d+, fret \d+/)?.[0] ?? 'Fret position');
+        node.setAttribute('aria-pressed', 'false');
+      } else if (node.dataset.recallLabel) {
+        node.setAttribute('aria-label', node.dataset.recallLabel);
+        node.setAttribute('aria-pressed', String(node.classList.contains('selected')));
+        delete node.dataset.recallLabel;
+      }
     }
-    let hint=document.getElementById('recall-pattern-hidden');
-    if(!hint && document.querySelector('.simple-panel .timeline-panel')) {
-      hint=document.createElement('p');hint.id='recall-pattern-hidden';hint.className='recall-instruction';
-      hint.textContent='Pattern hidden for this challenge. Turn off Hide hints to see it again.';
-      document.querySelector('.simple-panel .timeline-panel').append(hint);
+    for (const node of document.querySelectorAll('.learning-strip,.learning-feedback,.learning-chord,.note-state-legend,.simple-panel .timeline,.simple-pattern-actions,#pattern-info,#step-guide'))
+      node.hidden = mask;
+    let message = byId('recall-pattern-hidden');
+    if (!message && mask) {
+      message = document.createElement('p');
+      message.id = 'recall-pattern-hidden';
+      message.className = 'recall-instruction';
+      message.textContent = 'Pattern hidden for this challenge. Turn off Hide hints to see it again.';
+      document.querySelector('.simple-panel .timeline-panel')?.append(message);
     }
-    if(hint)hint.hidden=!mask;
+    if (message) message.hidden = !mask;
+    document.querySelectorAll('.recall-answer').forEach(button => button.classList.remove('recall-answer'));
+    let stage = byId('recall-stage');
+    if (!round) { stage?.remove(); return; }
+    if (!stage) {
+      stage = document.createElement('section');
+      stage.id = 'recall-stage';
+      stage.setAttribute('aria-label', 'Fretboard challenge');
+      document.querySelector('.board-scroll').before(stage);
+    }
+    stage.innerHTML = stageMarkup();
+    if (active()) paintAnswer();
   }
-  document.addEventListener('toggle',e=>{if(e.target.id==='recall'){if(!e.target.open)reset();update();}},true);
-  document.addEventListener('change',e=>{
-    if(e.target.id==='recall-kind'){kind=e.target.value;reset();update();}
-    if(e.target.id==='recall-hidden'){hidden=e.target.checked;mount(true);}
+  function showStage() {
+    const stage = byId('recall-stage');
+    if (!stage) return;
+    const target = complete ? byId('recall-review') ?? byId('recall-start') : byId('recall-hear');
+    target.focus({ preventScroll: true });
+    if (matchMedia('(max-width: 1099px), (max-height: 699px)').matches) {
+      const top = document.querySelector('.topbar').getBoundingClientRect().bottom + 8;
+      window.scrollBy({ top: stage.getBoundingClientRect().top - top, behavior: 'instant' });
+    } else {
+      byId('simple-fretboard').scrollTop = 0;
+    }
+  }
+  function update(focus) {
+    const body = byId('recall-body');
+    if (!body) return;
+    byId('recall').querySelector('summary').textContent = 'Challenge yourself' + (active() ? ' · in progress' : '');
+    body.innerHTML = options();
+    mount(true);
+    if (focus === 'stage' && round) showStage();
+    else if (focus) (byId(focus) ?? byId('recall-start'))?.focus({ preventScroll: false });
+  }
+  function reveal() {
+    beforeListen();
+    round = recordAttempt(round, false);
+    hint = current().positions.reduce((best, pos) => pos.fret < best.fret ? pos : best);
+    feedback = `Try ${name(hint.midi, settings(), true)} on string ${number(hint.stringId)}, fret ${hint.fret}.`;
+    paintAnswer();
+    const button = document.querySelector('.recall-answer');
+    button?.focus({ preventScroll: true });
+    button?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  function answer(midi, id) {
+    if (!active() || round.correct || !byId('recall')?.open) return;
+    const eligible = strings().some(string => string.id === id) && (!selectedString() || stringId === id);
+    if (!eligible) {
+      round = recordAttempt(round, false);
+      feedback = selectedString() ? `Use string ${number(stringId)} for this round. Try again.` : 'Try again on an enabled string.';
+    } else {
+      round = recordAttempt(round, judgeRecall(current(), midi));
+      const played = name(midi, settings(), true);
+      feedback = round.correct ? `Yes · ${played} on string ${number(id)}.` : `You played ${played}. Try again.`;
+      if (round.correct) hint = null;
+    }
+    paintAnswer();
+  }
+
+  document.addEventListener('toggle', e => {
+    if (e.target.id !== 'recall' || !e.target.isConnected || e.target.open) return;
+    reset();
+    update();
+  }, true);
+  document.addEventListener('change', e => {
+    const { id, checked, value } = e.target;
+    if (id === 'recall-hidden') { hidden = checked; update(id); return; }
+    if (id === 'recall-kind') kind = value;
+    else if (id === 'recall-string') stringId = value;
+    else return;
+    reset();
+    update(id);
   });
-  document.addEventListener('click',e=>{
-    const action=e.target.closest?.('[data-recall-action]')?.dataset.recallAction;
-    if(!action)return;
-    if(action==='start'){start();update();}
-    if(action==='stop'){reset();update();}
-    if(action==='hear'&&active){beforeListen();audition(current().midi);}
-    if(action==='next'&&active&&correct){
-      if(index===targets.length-1){active=false;complete=true;feedback='Try the same ideas on your instrument, in a new key or higher on the neck.';}
-      else {index++;tries=0;correct=false;feedback='';if(kind==='ear'){beforeListen();audition(current().midi);}}
-      update();
+  document.addEventListener('click', e => {
+    const action = e.target.closest?.('[data-recall-action]')?.dataset.recallAction;
+    if (!action) return;
+    if (action === 'return') return showStage();
+    if (action === 'stop') { reset(); update('recall-start'); return; }
+    if (action === 'start' || action === 'review') {
+      start(action === 'review');
+      update('stage');
+    } else if (active()) {
+      if (action === 'hear') { beforeListen(); audition(current().midi); }
+      if (action === 'hint' && !round.correct) reveal();
+      if (action === 'next' && round.correct) {
+        complete = round.solved === round.targets.length;
+        round = advanceRound(round);
+        hint = null;
+        feedback = '';
+        if (!complete && kind === 'ear') { beforeListen(); audition(current().midi); }
+        update('stage');
+      }
     }
   });
   return {
-    active:()=>active,
-    view:()=>{
-      if(signature!==context())reset();
-      return `<details id="recall" class="recall"><summary>Challenge yourself${active?' · in progress':''}</summary><div id="recall-body">${content()}</div></details>`;
-    },
-    mount,
-    answer:midi=>{
-      if(!active||correct||!document.getElementById('recall')?.open)return;
-      tries++;
-      if(judgeRecall(current(),midi)){correct=true;solved++;if(tries===1)firstTry++;feedback=`Yes · ${name(midi,project().settings,true)}. ${index===targets.length-1?'Finish to see your round.':'Continue when you are ready.'}`;}
-      else feedback=`You played ${name(midi,project().settings,true)}. Try again, or hear the target.`;
-      update();
+    active, mount, answer,
+    view: () => {
+      if (stringId && !strings().some(string => string.id === stringId)) stringId = '';
+      if (signature !== context()) reset();
+      return `<details id="recall" class="recall"><summary>Challenge yourself${active() ? ' · in progress' : ''}</summary><div id="recall-body">${options()}</div></details>`;
     },
   };
 }

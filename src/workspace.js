@@ -337,7 +337,11 @@ function updateJumpState() {
   if (!simpleWorkspace()) return;
   const panels = [...document.querySelectorAll('.simple-panel')], offset = (document.querySelector('.topbar')?.getBoundingClientRect().height ?? 0)+24;
   const atEnd = window.scrollY>0 && window.scrollY+innerHeight>=document.documentElement.scrollHeight-2;
-  const current = atEnd ? panels.at(-1) : panels.findLast(panel=>panel.getBoundingClientRect().top<=offset) ?? panels[0];
+  const challenge = document.getElementById('recall-stage');
+  const current = challenge && challenge.getBoundingClientRect().top >= offset - 30 &&
+    challenge.getBoundingClientRect().bottom <= innerHeight - 60
+    ? document.getElementById('simple-fretboard')
+    : atEnd ? panels.at(-1) : panels.findLast(panel=>panel.getBoundingClientRect().top<=offset) ?? panels[0];
   for (const button of document.querySelectorAll('[data-workspace-jump]')) {
     if (button.dataset.workspaceJump === current?.dataset.panel) button.setAttribute('aria-current','true');
     else button.removeAttribute('aria-current');

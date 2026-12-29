@@ -5,6 +5,9 @@ import {visualPracticeChecks} from './visual-practice-checks.mjs';
 import {learningPathChecks} from './learning-path-checks.mjs';
 import {focusedPracticeChecks} from './focused-practice-checks.mjs';
 import {navigationChecks} from './navigation-checks.mjs';
+import {recallChecks} from './recall-checks.mjs';
+import {storageChecks} from './storage-checks.mjs';
+import {workflowChecks} from './workflow-checks.mjs';
 import { createServer } from 'node:http';
 import { mkdir, readFile, writeFile, mkdtemp, rm } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
@@ -661,7 +664,11 @@ try {
     page.on('pageerror',error=>errors.push(error.message));
     await page.goto(origin+'/tonedef/',{waitUntil:'networkidle'});await page.waitForSelector('.fret');
     try { await visualPracticeChecks(page,{touch,output,label}); }
-    catch(error) { await page.screenshot({path:path.join(output,label+'-failure.png'),fullPage:true});throw error; }
+    catch(error) {
+      console.error(label, error);
+      await page.screenshot({path:path.join(output,label+'-failure.png'),fullPage:true,timeout:30000}).catch(console.warn);
+      throw error;
+    }
     assert.deepEqual(errors,[],`${label}: browser errors`);
     report.interactions.push({viewport:label,checks:['three membership sizes and current step','outside-key pattern shape','recall wrong/correct/keyboard/hidden hints','melody register and project preservation','value drag preview/commit/Undo/Escape','whole random-bound drag/crossing/cancel','whole fret-window drag/Home/End/Undo','left-handed direction/persistence',...(touch?['native touch movement and cancellation']:[])]});
     console.log(`PASS ${label}`);await context.close();
@@ -680,7 +687,8 @@ try {
       report.interactions.push({viewport:label,checks:await focusedPracticeChecks(page,{touch,label,output})});
       report.interactions.push({viewport:label,checks:await navigationChecks(page,{touch,label,output})});
     } catch(error) {
-      await page.screenshot({path:path.join(output,`${label}-learning-failure.png`),fullPage:true});
+      console.error(label, error);
+      await page.screenshot({path:path.join(output,`${label}-learning-failure.png`),fullPage:true,timeout:30000}).catch(console.warn);
       throw error;
     }
     assert.deepEqual(errors,[],`${label}: browser/network errors`);
@@ -717,6 +725,10 @@ try {
     assert.deepEqual(errors,[],`${label}: browser/network errors`);
     console.log(`PASS ${label}: ${after.pageHeight}px, fretboard ${after.board.width}x${after.board.height}px`);
     await context.close();
+  }
+  for (const check of [recallChecks, storageChecks, workflowChecks]) {
+    report.interactions.push({viewport: '390x844-' + check.name, checks: await check(browser, origin)});
+    console.log('PASS ' + check.name);
   }
   console.log('VISUAL_WORKSPACE_REPORT='+JSON.stringify(report));
 } finally {

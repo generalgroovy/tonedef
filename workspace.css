@@ -381,6 +381,7 @@ body:is([data-workspace="learn"],[data-workspace="practice"]) footer > span { di
   .simple-panel { overflow: visible; }
   .simple-panel .fretboard { min-width: max-content; }
   .simple-panel .board-scroll { overflow-x: auto; }
+  .simple-panel .fret { scroll-margin-block: 116px calc(66px + env(safe-area-inset-bottom)); }
   .simple-panel[data-panel="exercise"] > .panel { max-width: 660px; }
   body:is([data-workspace="learn"],[data-workspace="practice"]) .topbar { flex-wrap: wrap; gap: 6px; padding: 6px; }
   body:is([data-workspace="learn"],[data-workspace="practice"]) .header-actions { gap: 4px; }
@@ -520,20 +521,53 @@ body[data-workspace="practice"] #play-status { display: none; }
 
 .recall { border-top: 1px solid var(--line); margin-top: 10px; }
 .recall > summary { font-size: .85rem; min-height: 36px; cursor: pointer; }
-.recall-options { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 20px; margin: 8px 0; }
-.recall-options > label:first-child { display: grid; gap: 6px; }
+.recall-options { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); align-items: end; gap: 4px 8px; margin: 8px 0; }
+.recall-options > label:not(.recall-hide) { display: grid; gap: 6px; min-width: 0; }
+.recall-options select { padding-inline: 5px; }
 .recall-hide { display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .recall-prompt { font-size: 1.05rem !important; font-weight: 650; color: var(--ink) !important; margin: 8px 0 4px !important; }
 .recall-instruction { font-size: .84rem !important; line-height: 1.5 !important; color: var(--muted); }
 .recall-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .recall-feedback { min-height: 1.5em; margin: 8px 0 !important; font-size: .9rem !important; color: #d6edbd !important; }
 .recall-feedback:empty { display: none; }
-.recall-score { display: block; margin: 8px 0 2px; color: var(--muted); }
+.recall-score { display: block; color: var(--muted); font-size: .79rem; line-height: 1.4; font-variant-numeric: tabular-nums; }
+#recall-stage {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  border-left: 3px solid var(--accent);
+  border-radius: 4px;
+  background: #18252d;
+}
+#recall-stage .recall-prompt { margin: 2px 0 !important; line-height: 1.3; }
+#recall-stage .recall-feedback, .recall-result { display: block; font-size: .88rem; line-height: 1.4; margin: 0 !important; color: var(--muted); }
+#recall-stage[data-result="correct"] .recall-feedback { color: #c4ecae !important; }
+#recall-stage:is([data-result="hint"], [data-result="retry"]) .recall-feedback { color: #ffd39f !important; }
+#recall-stage .recall-actions button { min-height: 44px; padding-inline: 10px; }
+#recall-start, #recall-return { min-height: 44px; }
+@media (max-width: 560px) {
+  #recall-stage { padding: 8px; }
+  #recall-stage .recall-actions { gap: 4px; width: 100%; }
+  #recall-stage .recall-actions button { flex: 1 auto; padding-inline: 5px; font-size: .8rem; }
+  .recall-score { font-size: .74rem; }
+}
 body.recalling-hidden .fretboard .fret { background: transparent; }
 body.recalling-hidden .fretboard .fret .note-disc { background: #302720; border: 1px solid #867868; color: transparent; font-size: 0; width: 24px; height: 24px; min-width: 24px; border-radius: 50%; outline: none; box-shadow: none; }
 body.recalling-hidden .fretboard .fret .note-disc::after,body.recalling-hidden .fretboard .note-disc small,body.recalling-hidden .chord-shape { display: none; }
 body.recalling-hidden .fretboard .fret.sounding .note-disc { outline: 2px solid #fff; }
 body.recalling-hidden #expression-readout { display: none; }
+body.recalling-hidden .string-label strong { display: none; }
+body.recalling-hidden .string-label small { font-size: .9rem; }
+#recall-start, #recall-return { scroll-margin-block: 116px 80px; }
+body .simple-panel .fretboard .fret.recall-answer .note-disc {
+  outline: 3px solid #ffdc97;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px #312313;
+}
 [hidden] { display: none !important; }
 @media (forced-colors: active) {
   .fretboard .fret .note-disc,.fretboard .fret.in-key .note-disc { color: CanvasText; background: Canvas; border-color: CanvasText; }
