@@ -1,5 +1,7 @@
 # ToneDef 1.11 — learning through practice
 
+For the current 1.14 challenge controls, passage scope, string filtering and first-try scoring, see [How ToneDef works](../LEARNING.md#match-by-ear-or-review-a-passage). The 1.11 behavior below records the original learning path.
+
 This is the current supplement to [REBUILD](REBUILD.md), [Exercise workspace](EXERCISE-WORKSPACE.md) and [Visual practice](VISUAL-PRACTICE.md). Existing instrument, gesture, pattern, theory, generation, lock, import/export and layout contracts remain in force. No new account, runtime dependency, project field or storage migration is needed.
 
 ## Product contract

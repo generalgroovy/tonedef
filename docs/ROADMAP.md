@@ -1,6 +1,6 @@
 # Roadmap
 
-The current release focuses on fretted guitar/bass exploration and practice generation.
+ToneDef 1.14 adds passage and single-string recall, review of missed questions, whole-chord retuning and explicit project recovery. The [source guide](../LEARNING.md) covers the current implementation.
 
 ## Progress tracking
 
@@ -12,7 +12,7 @@ Extract an InstrumentAdapter contract: stable physical positions, sounding pitch
 
 ## Subsequent musical depth
 
-Multi-event passage selection; richer rhythmic grammar; explicit chord-tone finger assignments; ergonomic fingering search with hand positions; optional independent-voice matching clearly separate from pitch ranks; valid MIDI export; readable notation and alternative tunings/temperaments. Each should retain exact position/pitch agreement and reversible edits.
+Prioritize ergonomic fingering suggestions and more precise feedback when a voicing cannot fit. Later options include richer rhythm patterns, explicit chord-tone finger assignments, independent-voice matching, MIDI export, readable notation and alternative temperaments. Each should retain exact position/pitch agreement and reversible edits.
 
 ## Verification expansion
 

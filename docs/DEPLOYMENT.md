@@ -1,6 +1,29 @@
 # Deployment and rollback
 
-## Release 1.13.1, verified 2026-10-12 UTC
+## 1.14.0 · practice, retuning and recovery
+
+[Open ToneDef](https://generalgroovy.github.io/tonedef/) · [Public build manifest](https://generalgroovy.github.io/tonedef/build.json) · [Main publication history](https://github.com/generalgroovy/tonedef/actions/workflows/pages.yml?query=branch%3Amain) · [Implementation guide](../LEARNING.md)
+
+The [verified candidate](https://github.com/generalgroovy/tonedef/actions/runs/52523395215) at `8e50ace` passed the clean installation, syntax checks, 135 tests and the built-app Chromium suite. Browser coverage includes the original 21 layout and interaction contexts from 320 to 2560 pixels plus three focused runs for recall, recovery and keyboard/mobile workflows. A local Windows full-suite attempt timed out during playback. The complete Ubuntu run passed. Touch input was emulated. These checks do not establish human listening quality, ergonomics or learning outcomes.
+
+| Check | 1.13.1 baseline at `433c0aa` | 1.14 candidate |
+| --- | --- | --- |
+| Automated application and build tests | 113 | 135 |
+| Extra count-in clicks in a simulated sweep of 8 meters × 211 tempos | 127 affected cases | 0 |
+| Expired clicks queued after a simulated 20-second stall at 120 bpm | 39 | 0 |
+| Named library at capacity | Oldest copy evicted on next save | Explicit export and confirmed deletion |
+| Retuning a chord with two competing string choices | Success depended on entry order | Assignment checked against 250 brute-force cases |
+
+Expected content hash for the 30 runtime files is `2f7d0c49daf204d6ebeb351c2c88dd24aca950ab29cee553d42b81090fefcc9d`. The final documentation commit changes the source revision in the manifest. The content hash excludes that manifest and the empty Pages marker.
+
+### Publication checklist
+
+1. Compare the candidate and proposed main runtime. The [Pages workflow](../.github/workflows/pages.yml) requires both the application job and [browser suite](../.github/workflows/layout.yml). Candidate branches skip deployment.
+2. From a clean checkout of the published revision run `npm ci`, `npm run build` and `npm run verify:live`. The verifier checks the public manifest, compares all listed bytes over HTTPS and recomputes the content hash.
+3. Use a fresh browser context to start an ear challenge, reveal and answer a note, generate a Practice pattern, start and stop playback, reload, and confirm the project remains available. Check the Projects dialog with disposable data only.
+4. For rollback, revert the release commits on top of current main and review those changes before pushing. Run both jobs again and compare the resulting manifest with the restored runtime. Preserve local storage and the version 2 saved-project format.
+
+## Historical release 1.13.1, verified 2026-10-12 UTC
 
 Clearer selected-note outlines are deployed to [ToneDef](https://generalgroovy.github.io/tonedef/) from runtime revision `44dfb9d4032e393e3d084ab14937dc9d54944c03`.
 

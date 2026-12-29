@@ -1,5 +1,7 @@
 # Rebuild ToneDef from these documents
 
+Start with [the 1.14 source and rebuild guide](../LEARNING.md). It updates the earlier specifications below for whole-chord retuning, theory spelling, audio scheduling, passage and single-string recall, local recovery and publication. Project version 2 and generator version 1 remain compatible.
+
 Apply [Navigation and configuration 1.13](NAVIGATION.md) for in-place instrument setup, keyboard tabs, per-view position memory, responsive section navigation and flatter practice controls. It extends the 1.12 workflow without changing saved-project format.
 
 Apply [Focused practice 1.12](FOCUSED-PRACTICE.md) for the current passage range, one-bar count-in, listen/answer playback, step guide and compact practice controls. It extends the 1.11 learning path without changing saved-project format.

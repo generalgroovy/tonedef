@@ -2,7 +2,9 @@
 
 Learn guitar and bass theory on an interactive fretboard. Generate practice patterns, hear intervals and edit melodies or chords.
 
-[Open ToneDef](https://generalgroovy.github.io/tonedef/) · [Release verification](docs/DEPLOYMENT.md)
+[Open ToneDef](https://generalgroovy.github.io/tonedef/) · [Learn the code and rebuild it](LEARNING.md) · [Release verification](docs/DEPLOYMENT.md)
+
+**Try a short round.** In Learn, open **Challenge yourself**, choose **Find notes** and pick one string. Start the challenge. The question and controls appear immediately above the neck. **Show me** marks one playable position and moves keyboard focus to it. Play the answer, then choose **Next**. At the end, **Review missed** repeats just the questions you needed help with.
 
 ToneDef is the main guitar project. Useful melody contours from Guitar Practice Generator and practice cards from GeneralGroovy are included here; those older apps remain references.
 
@@ -43,7 +45,9 @@ A guitarist can play the same pitch on different strings. ToneDef therefore keep
 
 **Drag to shape practice:** slide length or speed, drag a range endpoint to resize it, or move its middle grip to shift both ends together. Exact numbers and keyboard arrows remain available. Escape cancels a drag; one Undo reverses it. Random bounds and per-string fret ranges share these controls.
 
-**Challenge yourself** adds optional recall in Learn and Practice. Find notes, work out named intervals, **Match by ear**, or recall a single-note melody in order. Ear matching plays a target from the current scale and hides hints automatically; it does not name the answer. Hide hints removes answers from the neck, lesson feedback and timeline. Notes, intervals and ear matching accept any octave; melody recall requires the exact pitch. Round results stay in the current session and never change your music. [Learning and practice contract](docs/LEARNING-PATH.md) · [Visual practice details](docs/VISUAL-PRACTICE.md).
+**Challenge yourself** offers four exercises. Find notes, find intervals from home, or **Match by ear** on one string or all enabled strings. These three exercises accept any octave on the chosen strings. Ear matching starts with hints hidden. **Recall melody** follows the exact pitches of your single-note pattern, or just the chosen passage in Practice. Rests are skipped and repeated notes remain separate steps.
+
+An incorrect note, playing on the wrong string or choosing **Show me** adds that question to the review list. **Hear target** can be replayed freely. A review has its own first-try count. Round results stay in memory and leave the project, generation rules and Undo history untouched. These are checks of fretboard answers in the app. ToneDef does not grade your instrument.
 
 String **1** is the top string on the displayed neck (high E on a standard guitar); **6** is low E. The low-to-high practice row therefore reads **6 → 1**. This display correction leaves physical IDs, tuning, saved notes and fret ranges unchanged.
 
@@ -65,6 +69,8 @@ Projects opens with the name field focused. Save confirmations and import errors
 
 Per-string bounds intersect the visible fret window, capo, key, pitch and open-string settings. Even effective open strings must fit their range. Bounds attach to physical string IDs and remain saved when tuning or string count changes; off-instrument frets are unavailable. They constrain new generation, including randomized variants, without moving existing or locked notes.
 
+When retuning affects a note, choose **Keep sounding pitches** to search the whole chord for a playable assignment on separate strings. ToneDef minimizes total fret movement, then string changes. **Keep physical positions** lets the pitch change with the tuning. Locked notes stay fixed. If a change cannot be made, the original project remains open.
+
 An impossible generation request leaves your work unchanged. Widen the range, reduce the length, allow repeats or relax the leap limit. Free-melody Arch rises and falls; structured Arch retraces the motif at its midpoint. Thirds and groups follow collection positions, so an ascending motif can contain local downward steps. Rests do not advance the melodic sequence. Rhythm cycles include rest slots; locked events retain their exact durations.
 
 ## Controls
@@ -85,7 +91,9 @@ Large filled notes are selected, medium colored notes are in the key and small n
 
 ## Saved work and recovery
 
-The current project autosaves in this browser. Projects keeps up to 20 named copies; panel layout saves separately. A last-good backup is attempted if the current autosave cannot be read. On recovery failure, the app opens an example without overwriting the damaged storage until you make an edit.
+The current project autosaves in this browser. Panel layout saves separately. When a save fails, **Changes unsaved** stays visible with **Export JSON** and **Retry save**. If another tab saved a different project, export the work you want to keep before reloading. The previous good save is a best-effort recovery copy. If neither save can be read, the example opens without replacing the damaged storage until you edit.
+
+**Projects** holds up to 20 named copies. Export any copy directly. When full, explicitly delete a copy to free a slot. Deleting a saved copy requires confirmation and leaves the open project intact. If the library is damaged, it stays read-only. Download the original library data for recovery and export intact entries individually. That raw library download is not a single importable project. Closing Projects or choosing a newer file cancels a pending import.
 
 **Export JSON before clearing browser data or moving between sites/devices.** The public GitHub app and localhost have separate browser storage. Exported JSON is the editable backup. Text tab and Markdown practice cards are reference exports and cannot be imported as projects. Older ToneDef saves receive missing contour/range, sequence/rhythm and Practice defaults automatically; all new Practice randomization options start off. GeneralGroovy browser storage is not migrated.
 
@@ -119,7 +127,7 @@ npm test
 npm run build
 ```
 
-The optional browser suite is `node scripts/check-layout.mjs`. It needs Playwright 1.57.0 and its Chromium browser; `TONEDEF_PLAYWRIGHT_PATH` can point to an isolated installation's `index.mjs`. CI runs it separately from the dependency-free application tests.
+The browser suite is `npm run test:browser` after building. It needs Playwright 1.57.0 and its Chromium browser. `TONEDEF_PLAYWRIGHT_PATH` can point to an isolated installation's `index.mjs`. See [the setup and debugging guide](LEARNING.md#build-test-and-debug). Pages waits for the application and browser jobs. Run `npm run verify:live` from a clean build of the deployed commit to compare the manifest and every listed file over HTTPS.
 
 The tests cover musical invariants, storage compatibility, locks, input recovery and the actual generation workflow. See the dated [release records](docs/DEPLOYMENT.md); software checks do not establish human listening, musical learning or physical touch-device acceptance.
 
