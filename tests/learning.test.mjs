@@ -65,15 +65,20 @@ test("Mode transposition keeps home fixed and spells each heard pitch coherently
       const html = learningView(settings(tonic, mode), "modes");
       assert.deepEqual(pitches(html), [...SCALE_DEFS[mode].intervals, 12].map((interval) => 60 + tonic + interval));
       const names = [...html.matchAll(/aria-label="Play ([^"]+)"/g)].map((match) => {
-        const [note, octave] = match[1].split(", octave ");
-        return note.replaceAll(" sharp", "#").replaceAll(" flat", "b") + octave.split(",")[0];
+        const [label, octave] = match[1].split(", octave ");
+        const note = label.split(/[, ]/)[0];
+        if (/[♭♯]/.test(note)) {
+          assert.ok(label.endsWith(", " + note.replaceAll("♯", " sharp").replaceAll("♭", " flat")));
+        }
+        return note + octave.split(",")[0];
       });
       assert.deepEqual(names.map((name) => parseNote(name).midi), pitches(html));
     }
   }
   const db = learningView(settings(1), "scales");
   assert.match(db, /D♭ · Home/);
-  assert.match(db, /aria-label="Play D flat, octave 4, home"/);
+  assert.match(db, /aria-label="Play D♭ Home, D flat, octave 4"/);
+  assert.match(db, /aria-label="Play D♭ Home ↑, D flat, octave 5"/);
   assert.match(db, /<strong>F<\/strong>/);
   const lowercase = learningView({ ...settings(1), tonicSpelling: "db" }, "scales");
   const unicode = learningView({ ...settings(1), tonicSpelling: "D♭" }, "scales");

@@ -520,46 +520,88 @@ export function editPosition(p, stringId, fret, keyTool = false) {
   event.fingers = s.fingerPattern;
   return validateProject(next);
 }
+// A locally convenient fret can consume the only string for another pitch.
+// Solve the whole voicing, minimizing total fret movement, then string changes.
+// Work in physical string order so ties never depend on the order of entry.
+function refinger(notes, before, after) {
+  const strings = stringsOf(after);
+  const ordered = notes.toSorted((a, b) =>
+    Number(a.stringId.slice(1)) - Number(b.stringId.slice(1)));
+  const choices = ordered.map(note => {
+    const midi = midiOf(note, before);
+    return strings.flatMap(string => {
+      const fret = midi - string.open;
+      if (fret < after.capo || fret > after.fretCount) return [];
+      const cost = Math.abs(fret - note.fret) * (notes.length + 1)
+        + Number(note.stringId !== string.id);
+      return [{ stringId: string.id, fret, bit: 1 << string.index, cost }];
+    }).sort((a, b) => a.cost - b.cost);
+  });
+
+  // Ignoring collisions gives a cheap lower bound. If every note's nearest
+  // position is usable, the first complete path already meets that bound.
+  const lowerBound = [];
+  lowerBound[notes.length] = 0;
+  for (let row = notes.length - 1; row >= 0; row--)
+    lowerBound[row] = (choices[row][0]?.cost ?? Infinity) + lowerBound[row + 1];
+
+  // Each set bit represents one assigned note, so the mask alone determines
+  // the next row. At most 2^12 masks, each with at most 12 transitions.
+  const costs = new Array(1 << strings.length);
+  const best = new Array(costs.length);
+  function solve(row, used) {
+    if (row === notes.length) return 0;
+    if (costs[used] !== undefined) return costs[used];
+    let minimum = Infinity;
+    for (const choice of choices[row]) {
+      if (choice.cost + lowerBound[row + 1] >= minimum) break;
+      if (used & choice.bit) continue;
+      const cost = choice.cost + solve(row + 1, used | choice.bit);
+      if (cost < minimum) {
+        minimum = cost;
+        best[used] = choice;
+      }
+    }
+    costs[used] = minimum;
+    return minimum;
+  }
+  if (notes.length > strings.length || solve(0, 0) === Infinity) {
+    const pitches = ordered.map(note => spellPitch(midiOf(note, before), before));
+    throw Error(
+      `Cannot preserve ${pitches.join(", ")} on separate strings with this tuning and capo. The project is unchanged.`,
+    );
+  }
+  let used = 0;
+  for (const note of ordered) {
+    const choice = best[used];
+    note.stringId = choice.stringId;
+    note.fret = choice.fret;
+    used |= choice.bit;
+  }
+}
+
+function outsideInstrument(note, settings) {
+  return Number(note.stringId.slice(1)) >= settings.stringCount ||
+    note.fret < settings.capo || note.fret > settings.fretCount;
+}
+
 export function reconcileInstrument(p, settings, policy = "positions") {
-  const next = clone(p);
-  next.settings = settings;
   const error = settingsProblem(settings);
   if (error) throw Error(error);
-  for (const e of next.events) {
-    const used = new Set();
-    for (const note of e.notes) {
-      const old = p.events
-          .find((x) => x.id === e.id)
-          .notes.find((x) => x.id === note.id),
-        midi = midiOf(old, p.settings);
-      if (policy === "pitches") {
-        const options = positionChoices(settings, true).filter(
-          (n) => n.midi === midi && !used.has(n.stringId),
-        );
-        options.sort(
-          (a, b) =>
-            Math.abs(a.fret - old.fret) - Math.abs(b.fret - old.fret) ||
-            (a.stringId === old.stringId ? -1 : 1),
-        );
-        if (!options.length)
-          throw Error(
-            `Cannot preserve pitch ${spellPitch(midi, p.settings)} on the new instrument. The project is unchanged.`,
-          );
-        note.stringId = options[0].stringId;
-        note.fret = options[0].fret;
-      } else if (midiOf(note, settings) !== midi) delete note.spelling;
-      used.add(note.stringId);
-      if (
-        e.locked &&
-        (midiOf(note, settings) !== midi ||
-          note.stringId !== old.stringId ||
-          note.fret !== old.fret)
-      )
-        throw Error(
-          "An instrument change would alter a locked event. Unlock it first.",
-        );
+  const next = clone({ ...p, settings });
+  const changesPitch = note => midiOf(note, p.settings) !== midiOf(note, settings);
+  for (const event of next.events) {
+    if (!event.notes.some(n => outsideInstrument(n, settings) || changesPitch(n)))
+      continue;
+    if (event.locked)
+      throw Error("An instrument change would alter a locked event. Unlock it first.");
+    if (policy === "pitches") {
+      refinger(event.notes, p.settings, settings);
+    } else {
+      for (const note of event.notes)
+        if (changesPitch(note)) delete note.spelling;
+      event.interpretation = null;
     }
-    e.interpretation = null;
   }
   return validateProject(next);
 }
@@ -569,10 +611,7 @@ export function instrumentImpact(p, s) {
       e.notes.map((n) => ({
         old: midiOf(n, p.settings),
         new: midiOf(n, s),
-        invalid:
-          Number(n.stringId.slice(1)) >= s.stringCount ||
-          n.fret < s.capo ||
-          n.fret > s.fretCount,
+        invalid: outsideInstrument(n, s),
       })),
     )
     .filter((n) => n.old !== n.new || n.invalid);

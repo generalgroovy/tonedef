@@ -7,6 +7,7 @@ import {
   pretty,
   spellPitch,
   intervalBetween,
+  intervalWords,
   recognize,
   chordLabel,
 } from "./theory.js";
@@ -90,9 +91,20 @@ function degreeLabel(interval, diatonic) {
   return `${alteration < 0 ? "♭".repeat(-alteration) : "♯".repeat(alteration)}${diatonic + 1}`;
 }
 
-function spokenName(name) {
-  return name.replaceAll("#", " sharp").replaceAll("b", " flat")
-    .replace(/(-?\d+)$/, ", octave $1");
+// Keep the visible label together for voice control, including its second
+// line. Spell out accidentals as well for readers that skip music symbols.
+function pitchButton({ name, caption, index, midi, degree, isHome, changed = false }) {
+  const pitch = name.replace(/-?\d+$/, "");
+  const label = pretty(pitch);
+  const visible = caption ? `${label} ${caption}` : label;
+  const spoken = pitch.replaceAll("#", " sharp").replaceAll("b", " flat");
+  const details = [`Play ${visible}`];
+  if (spoken !== pitch) details.push(spoken);
+  details.push(`octave ${parseNote(name).octave}`);
+  if (caption === degree) details.push(`degree ${degree.replaceAll("♭", "flat ").replaceAll("♯", "sharp ")}`);
+  if (changed) details.push("changed from major");
+  const accessible = details.join(", ");
+  return `<button type="button" class="learning-pitch${isHome ? " is-home" : ""}${changed ? " is-changed" : ""}" id="learn-pitch-${index}" data-learn-pitch="${midi}" data-learn-degree="${esc(degree)}" aria-label="${esc(accessible)}"><strong>${esc(label)}</strong>${caption ? ` <small>${esc(caption)}</small>` : ""}</button>`;
 }
 
 function stepLabel(distance) {
@@ -131,13 +143,7 @@ export function learningTriad(input, degree = 0) {
   };
 }
 
-export function intervalWords(interval) {
-  const quality = { P: 'Perfect', M: 'Major', m: 'Minor', A: 'Augmented', d: 'Diminished' }[interval.quality]
-    ?? `${interval.quality.length}× ${interval.quality[0] === 'A' ? 'augmented' : 'diminished'}`;
-  const ordinal = ['unison', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'octave', 'ninth', 'tenth', 'eleventh', 'twelfth', 'thirteenth', 'fourteenth', 'fifteenth'][interval.number - 1]
-    ?? `${interval.number}${[11,12,13].includes(interval.number % 100) ? 'th' : ({1:'st',2:'nd',3:'rd'}[interval.number % 10] ?? 'th')}`;
-  return `${quality} ${ordinal}`;
-}
+export { intervalWords };
 
 /** Explain an actual attack, never a guessed scale or a rounded continuous bend. */
 export function playedExplanation(input, topic, first, last) {
@@ -191,12 +197,11 @@ function pitchStrip(intervals, scale, settings, topic) {
     const caption = isHome
       ? interval === 0 ? "Home" : "Home ↑"
       : topic === "notes" ? "" : topic === "steps" ? `+${interval} ${interval === 1 ? "fret" : "frets"}` : degree;
-    const accessible = `Play ${spokenName(name)}${isHome ? interval === 0 ? ", home" : ", higher home" : topic === "scales" || topic === "modes" ? `, degree ${degree.replaceAll("♭", "flat ").replaceAll("♯", "sharp ")}` : ""}${changed.has(index) ? ", changed from major" : ""}`;
     const distance = index > 0 ? interval - intervals[index - 1] : 0;
     const bridge = index > 0 && topic !== "notes"
       ? `<span class="learning-step" data-half-steps="${distance}">${esc(stepLabel(distance))}</span>`
       : "";
-    return `${bridge}<button type="button" class="learning-pitch${isHome ? " is-home" : ""}${changed.has(index) ? " is-changed" : ""}" id="learn-pitch-${index}" data-learn-pitch="${midi}" data-learn-degree="${esc(degree)}" aria-label="${esc(accessible)}"><strong>${esc(pretty(name.replace(/-?\d+$/, "")))}</strong>${caption ? `<small>${esc(caption)}</small>` : ""}</button>`;
+    return bridge + pitchButton({ name, caption, index, midi, degree, isHome, changed: changed.has(index) });
   }).join("")}</div>`;
 }
 
@@ -256,7 +261,10 @@ export function learningView(input, topic = "notes", { keyFields = "", collectio
     const triad = learningTriad(settings, degree);
     if (triad) {
       chord = `<label class="learning-chord-root" for="learn-chord-root">Build on scale degree<select id="learn-chord-root">${scale.intervals.map((n, i) => `<option value="${i}" ${triad.root === i ? 'selected' : ''}>${i + 1} · ${esc(pretty(spellPitch(60 + settings.tonic + n, settings).replace(/-?\d+$/, '')))}</option>`).join('')}</select></label><p class="learning-chord"><strong>${esc(triad.label)}</strong> · ${esc(triad.quality)}<br><span>Root → third → fifth · ${triad.intervals.map(i => i.semitones).join('–')} half steps from its root</span></p>`;
-      strip = `<div class="learning-strip" role="group" aria-label="Tap chord tones to hear them">${triad.names.map((name, i) => `<button type="button" class="learning-pitch${i === 0 ? ' is-home' : ''}" id="learn-pitch-${i}" data-learn-pitch="${triad.pitches[i]}" data-learn-degree="${[1,3,5][i]}" aria-label="Play ${esc(spokenName(name))}, ${['root','third','fifth'][i]}"><strong>${esc(pretty(name.replace(/-?\d+$/, '')))}</strong><small>${['Root','Third','Fifth'][i]}</small></button>`).join('')}</div>`;
+      strip = `<div class="learning-strip" role="group" aria-label="Tap chord tones to hear them">${triad.names.map((name, index) => pitchButton({
+        name, index, midi: triad.pitches[index], degree: [1,3,5][index],
+        caption: ['Root','Third','Fifth'][index], isHome: index === 0,
+      })).join('')}</div>`;
     } else strip = '<p class="learning-empty">Choose a seven-note scale above to build triads. Your pattern stays the same.</p>';
   }
   const next = LEARNING_TOPICS[LEARNING_TOPICS.indexOf(lesson) + 1];

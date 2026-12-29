@@ -132,17 +132,19 @@ export const CHORD_DEFS = [
   required,
   optional,
 }));
-export function parseNote(text) {
-  const match = /^([A-Ga-g])([#b]{0,2})(-?\d+)?$/.exec(
-    String(text).replaceAll("♯", "#").replaceAll("♭", "b"),
+function parseSpelling(text, accidentalLimit) {
+  if (typeof text !== "string") return null;
+  const match = /^([A-Ga-g])([#b]{0,4})(-?\d+)?$/.exec(
+    text.replaceAll("♯", "#").replaceAll("♭", "b"),
   );
-  if (!match) return null;
+  if (!match || match[2].length > accidentalLimit) return null;
   const letter = LETTERS.indexOf(match[1].toUpperCase());
   const alteration = [...match[2]].reduce(
     (n, c) => n + (c === "#" ? 1 : -1),
     0,
   );
   const octave = match[3] === undefined ? null : Number(match[3]);
+  if (octave !== null && !Number.isSafeInteger(octave)) return null;
   return {
     letter,
     alteration,
@@ -154,17 +156,30 @@ export function parseNote(text) {
         : 12 * (octave + 1) + NATURALS[letter] + alteration,
   };
 }
+// Imported overrides and user-entered tunings allow at most two accidentals.
+export function parseNote(text) {
+  return parseSpelling(text, 2);
+}
 export function pitchName(midi, flats = false) {
   return (flats ? FLATS : SHARPS)[mod(midi)] + (Math.floor(midi / 12) - 1);
 }
-export const pretty = (text) =>
-  String(text).replaceAll("#", "♯").replaceAll("b", "♭");
+export function pretty(text) {
+  // In a typed override such as "bb3", the first b names the pitch.
+  return String(text)
+    .replace(/^[a-g](?=[#b♯♭]{0,2}-?\d+$)/, letter => letter.toUpperCase())
+    .replaceAll("#", "♯").replaceAll("b", "♭");
+}
 export const maskFor = (tonic, intervals) =>
   intervals.reduce((mask, i) => mask | (1 << mod(tonic + i)), 0);
 export const pcsFor = (mask) =>
   Array.from({ length: 12 }, (_, pc) => pc).filter((pc) => mask & (1 << pc));
+// The same collection is looked up for each fret, event and chord tone.
+// Index the 12 × 13 presets once; custom masks have no matching definition.
+const scalesByTonic = Array.from({ length: 12 }, (_, tonic) =>
+  new Map(SCALE_DEFS.map(scale => [maskFor(tonic, scale.intervals), scale])),
+);
 export function currentScale(tonic, mask) {
-  return SCALE_DEFS.find((s) => maskFor(tonic, s.intervals) === mask);
+  return scalesByTonic[mod(tonic)]?.get(mask);
 }
 export function tonicName(settings) {
   if (settings.tonicSpelling && settings.tonicSpelling !== "auto")
@@ -177,21 +192,22 @@ export function tonicName(settings) {
         : TONICS
   )[settings.tonic];
 }
+function spellOnLetter(midi, letter) {
+  const alteration = mod(midi - NATURALS[letter] + 6) - 6;
+  const accidental = (alteration < 0 ? "b" : "#").repeat(Math.abs(alteration));
+  const octave = (midi - NATURALS[letter] - alteration) / 12 - 1;
+  return LETTERS[letter] + accidental + octave;
+}
 export function spellPitch(midi, settings, override) {
   if (override && parseNote(override)?.midi === midi) return override;
   const tonic = tonicName(settings),
     scale = currentScale(settings.tonic, settings.keyMask);
   const interval = mod(midi - settings.tonic);
   const index = scale?.intervals.indexOf(interval) ?? -1;
-  if (index >= 0 && scale.degrees) {
-    const letter = mod(LETTERS.indexOf(tonic[0]) + scale.degrees[index], 7);
-    let alteration = mod(mod(midi) - NATURALS[letter] + 6) - 6;
-    const name =
-      LETTERS[letter] +
-      (alteration < 0 ? "b".repeat(-alteration) : "#".repeat(alteration));
-    const octave = (midi - NATURALS[letter] - alteration) / 12 - 1;
-    return name + octave;
-  }
+  // An explicitly spelled home still applies in chromatic and custom sets.
+  const degree = interval === 0 ? 0 : scale?.degrees?.[index];
+  if (degree !== undefined)
+    return spellOnLetter(midi, mod(LETTERS.indexOf(tonic[0]) + degree, 7));
   return pitchName(
     midi,
     settings.accidentals === "flats" ||
@@ -199,8 +215,10 @@ export function spellPitch(midi, settings, override) {
   );
 }
 export function intervalBetween(a, b) {
-  const pa = typeof a === "number" ? parseNote(pitchName(a)) : parseNote(a),
-    pb = typeof b === "number" ? parseNote(pitchName(b)) : parseNote(b);
+  // Derived chord tones can need more accidentals than user input. For
+  // example, a diminished seventh above C double flat is B quadruple flat.
+  const pa = parseSpelling(typeof a === "number" ? pitchName(a) : a, 4),
+    pb = parseSpelling(typeof b === "number" ? pitchName(b) : b, 4);
   if (pa?.midi === null || pb?.midi === null || !pa || !pb)
     throw Error("Intervals need notes with octaves.");
   const semitones = pb.midi - pa.midi;
@@ -236,6 +254,20 @@ export function intervalBetween(a, b) {
     direction: semitones === 0 ? "same pitch" : direction < 0 ? "down" : "up",
     colorIndex: mod(Math.abs(semitones)),
   };
+}
+const intervalQualities = {
+  P: "Perfect", M: "Major", m: "Minor", A: "Augmented", d: "Diminished",
+};
+const intervalNumbers = [
+  "unison", "second", "third", "fourth", "fifth", "sixth", "seventh", "octave",
+  "ninth", "tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth",
+];
+export function intervalWords({ quality, number }) {
+  const description = intervalQualities[quality] ??
+    `${quality.length}× ${quality[0] === "A" ? "augmented" : "diminished"}`;
+  const suffix = [11, 12, 13].includes(number % 100)
+    ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[number % 10] ?? "th");
+  return `${description} ${intervalNumbers[number - 1] ?? number + suffix}`;
 }
 export const frequency = (midi) => 440 * 2 ** ((midi - 69) / 12);
 export function recognize(midis) {
@@ -304,12 +336,7 @@ export function spellChordPitch(midi, candidate, settings, override) {
     11: 6,
   }[distance];
   const letter = mod(LETTERS.indexOf(rootName[0]) + generic, 7);
-  const alteration = mod(mod(midi) - NATURALS[letter] + 6) - 6;
-  return (
-    LETTERS[letter] +
-    (alteration < 0 ? "b".repeat(-alteration) : "#".repeat(alteration)) +
-    ((midi - NATURALS[letter] - alteration) / 12 - 1)
-  );
+  return spellOnLetter(midi, letter);
 }
 export function roman(candidate, settings) {
   if (!candidate?.exact) return "—";
@@ -327,16 +354,19 @@ export function roman(candidate, settings) {
     "♭VII",
     "VII",
   ];
-  let degree = degrees[mod(candidate.root - settings.tonic)];
-  if (candidate.required.includes(3)) degree = degree.toLowerCase();
-  if (candidate.suffix === "dim") degree += "°";
-  if (candidate.suffix === "m7b5") degree += "ø7";
-  else if (candidate.suffix === "dim7") degree += "°7";
-  else if (candidate.suffix.includes("7"))
-    degree += candidate.suffix.includes("maj") ? "maj7" : "7";
-  else if (candidate.suffix === "aug") degree += "+";
-  else if (candidate.suffix.startsWith("sus")) degree += candidate.suffix;
-  return degree;
+  const offset = mod(candidate.root - settings.tonic);
+  let degree = degrees[offset];
+  if (offset === 6) {
+    const scale = currentScale(settings.tonic, settings.keyMask);
+    if (scale?.degrees?.[scale.intervals.indexOf(offset)] === 4) degree = "♭V";
+  }
+  const minor = candidate.required.includes(3);
+  if (minor) degree = degree.toLowerCase();
+  // Case carries the third. Keep lead-sheet extensions and distinguish
+  // an added sixth from the figured-bass symbol for first inversion.
+  const suffix = candidate.suffix;
+  const symbols = { dim: "°", dim7: "°7", m7b5: "ø7", aug: "+", 6: "add6", m6: "add6" };
+  return degree + (symbols[suffix] ?? (minor ? suffix.replace(/^m/, "") : suffix));
 }
 export function compatibleCollections(midis, tonic) {
   const pcs = [...new Set(midis.map((m) => mod(m)))];
