@@ -78,10 +78,14 @@ export class Player {
     let filter = null;
     if (wave === "guitar") {
       // A picked string has a rich attack whose upper partials decay first.
-      const real = new Float32Array(17), imag = new Float32Array(17);
-      for (let h = 1; h < imag.length; h++)
-        imag[h] = Math.sin(Math.PI * h * 0.19) / (h * h * 0.19);
-      osc.setPeriodicWave(ctx.createPeriodicWave(real, imag));
+      // The timbre is shared. Each note still owns its filter and gain envelope.
+      if (!this.guitarWave) {
+        const real = new Float32Array(17), imag = new Float32Array(17);
+        for (let h = 1; h < imag.length; h++)
+          imag[h] = Math.sin(Math.PI * h * 0.19) / (h * h * 0.19);
+        this.guitarWave = ctx.createPeriodicWave(real, imag);
+      }
+      osc.setPeriodicWave(this.guitarWave);
       filter = ctx.createBiquadFilter();
       filter.type = "lowpass";
       filter.Q.value = 0.35;
@@ -124,8 +128,17 @@ export class Player {
         if (released || !this.voices.has(node)) return;
         released = true;
         const at = Math.max(ctx.currentTime, start + 0.16);
-        gain.gain.cancelAndHoldAtTime(at);
-        gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.14);
+        const envelope = gain.gain;
+        if (typeof envelope.cancelAndHoldAtTime === 'function') {
+          envelope.cancelAndHoldAtTime(at);
+          envelope.exponentialRampToValueAtTime(0.0001, at + 0.14);
+        } else {
+          // Keep the short attack, then fade on engines without cancelAndHoldAtTime.
+          const level = Math.max(0.0001, envelope.value || volume);
+          envelope.cancelScheduledValues(at);
+          envelope.setValueAtTime(level, at);
+          envelope.exponentialRampToValueAtTime(0.0001, at + 0.14);
+        }
         osc.stop(at + 0.16);
       },
     };
@@ -176,25 +189,42 @@ export class Player {
     this.origin = countStart + countIn;
     let cursor = 0,
       cycle = 0,
-      nextClick = 0,
+      clickIndex = 0,
       clickCycle = 0,
       countClick = 0,
       lastPosition = "";
     const clickSeconds = plan.beatTicks * plan.secondsPerTick;
+    const beatsPerBar = Math.round(plan.barTicks / plan.beatTicks);
+    // Index clicks within each turn. Repeated floating-point additions can
+    // otherwise slip an extra click in just before a bar or turn boundary.
+    const turnDuration = plan.passDuration ?? plan.duration;
+    const clicksPerTurn = Math.ceil(turnDuration / clickSeconds - 1e-9);
+    const clicksPerCycle = clicksPerTurn * (plan.response ? 2 : 1);
     const pump = () => {
       if (!this.running || revision !== this.revision) return;
       const now = this.context.currentTime,
         horizon = now + 0.12;
-      while (countClick < countIn && countStart + countClick < horizon) {
-        this.voice(countClick === 0 ? 96 : 89,countStart+countClick,0.035,(s.volume/100)*0.1,'sine');
-        countClick += clickSeconds;
+      const elapsed = now - this.origin;
+      if (!s.loop && elapsed >= plan.duration) {
+        this.stop();
+        return;
       }
+      while (countIn && countClick < beatsPerBar) {
+        const start = countStart + countClick * clickSeconds;
+        if (start >= horizon) break;
+        if (start >= now) this.voice(countClick === 0 ? 96 : 89, start, 0.035, (s.volume/100)*0.1, 'sine');
+        countClick++;
+      }
+      // A stalled tab must never replay a backlog of attacks all at once.
+      const cycleIndex = Math.floor(Math.max(0, elapsed) / plan.duration);
+      if (cycle < cycleIndex) { cycle = cycleIndex; cursor = 0; }
+      if (clickCycle < cycleIndex) { clickCycle = cycleIndex; clickIndex = 0; }
       // Schedule across loop boundaries ahead of the audio clock, never after a loop ends.
       while (s.loop || cycle === 0) {
         const e = plan.events[cursor],
           start = this.origin + cycle * plan.duration + e.start;
         if (start >= horizon) break;
-        for (const note of e.notes)
+        if (start >= now) for (const note of e.notes)
           this.voice(
             note.midi,
             start + note.offset,
@@ -209,47 +239,35 @@ export class Player {
       }
       if (s.metronome || plan.response)
         while (s.loop || clickCycle === 0) {
-          const start = this.origin + clickCycle * plan.duration + nextClick;
+          const answer = clickIndex >= clicksPerTurn;
+          const beat = clickIndex % clicksPerTurn;
+          const start = this.origin + clickCycle * plan.duration +
+            (answer ? turnDuration : 0) + beat * clickSeconds;
           if (start >= horizon) break;
-          const barSeconds = plan.barTicks * plan.secondsPerTick,
-            phasePosition = nextClick >= (plan.passDuration ?? plan.duration) ? nextClick-plan.passDuration : nextClick,
-            accent =
-              Math.abs(
-                phasePosition / barSeconds - Math.round(phasePosition / barSeconds),
-              ) < 0.001;
-          if (s.metronome || (plan.response && nextClick >= plan.passDuration)) this.voice(
-            accent ? 96 : 89,
+          if (start >= now && (s.metronome || answer)) this.voice(
+            beat % beatsPerBar === 0 ? 96 : 89,
             start,
             0.035,
             (s.volume / 100) * 0.1,
             "sine",
           );
-          // Each answer starts at its own beat 1, even for an off-beat passage.
-          nextClick = plan.response && nextClick < plan.passDuration
-            ? Math.min(plan.passDuration,nextClick + clickSeconds) : nextClick + clickSeconds;
-          if (nextClick >= plan.duration - 1e-9) {
-            nextClick = 0;
+          if (++clickIndex === clicksPerCycle) {
+            clickIndex = 0;
             clickCycle++;
           }
         }
-      const elapsed = now - this.origin;
-      if (!s.loop && elapsed >= plan.duration) {
-        this.stop();
-        return;
-      }
       const position =
         s.loop && elapsed >= 0 ? elapsed % plan.duration : elapsed;
       const beat = elapsed < 0 ? Math.max(0,Math.floor((now-countStart)/clickSeconds)) + 1
         : Math.floor(((position >= (plan.passDuration ?? plan.duration) ? position-plan.passDuration : position) + 1e-9)/clickSeconds) + 1;
       const index = plan.events.findLastIndex((e) => e.start <= position),
-        cycleIndex = Math.floor(Math.max(0, elapsed) / plan.duration),
         key = cycleIndex + ":" + index + ':' + beat;
       if (key !== lastPosition) {
         lastPosition = key;
         this.onStep(
           plan.events[index]?.id ?? null,
           Math.max(0, position) / plan.duration,
-          {phase:elapsed < 0 && countIn ? 'count-in' : plan.events[index]?.phase ?? 'play',beat,beats:Math.round(plan.barTicks/plan.beatTicks),cycle:cycleIndex + 1},
+          {phase:elapsed < 0 && countIn ? 'count-in' : plan.events[index]?.phase ?? 'play',beat,beats:beatsPerBar,cycle:cycleIndex + 1},
         );
       }
     };
