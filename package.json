@@ -1,6 +1,6 @@
 {
   "name": "tonedef",
-  "version": "1.13.1",
+  "version": "1.14.0",
   "private": true,
   "type": "module",
   "description": "Guitar and bass theory, practice patterns and fretboard editing.",
@@ -8,6 +8,8 @@
     "dev": "node scripts/serve.mjs",
     "start": "node scripts/serve.mjs",
     "test": "node --test tests/*.test.mjs",
+    "test:browser": "node scripts/check-layout.mjs",
+    "verify:live": "node scripts/verify-live.mjs",
     "build": "node scripts/build.mjs",
     "check": "node scripts/check.mjs",
     "preview": "node scripts/serve.mjs dist"

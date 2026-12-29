@@ -1,10 +1,6 @@
 name: Visual workspace regression
 on:
-  push:
-    branches: [main, 'codex/**']
-    paths: ['*.css', 'index.html', 'src/**', 'tests/**', 'scripts/build.mjs', 'scripts/*-checks.mjs', 'scripts/check-layout.mjs', '.github/workflows/layout.yml']
-  pull_request:
-    paths: ['*.css', 'index.html', 'src/**', 'tests/**', 'scripts/build.mjs', 'scripts/*-checks.mjs', 'scripts/check-layout.mjs', '.github/workflows/layout.yml']
+  workflow_call:
   workflow_dispatch:
 permissions:
   contents: read
@@ -22,7 +18,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - run: npm ci && npm run check && npm test && npm run build
+      - run: npm ci && npm run build
       - name: Install isolated browser test tooling
         run: |
           npm install --prefix "$RUNNER_TEMP/tonedef-browser" --no-audit --no-fund --package-lock=false playwright@1.57.0
@@ -30,7 +26,7 @@ jobs:
       - name: Check real built app on desktop and touch viewports
         env:
           TONEDEF_PLAYWRIGHT_PATH: ${{ runner.temp }}/tonedef-browser/node_modules/playwright/index.mjs
-        run: node scripts/check-layout.mjs
+        run: npm run test:browser
       - name: Keep screenshots and measurements
         if: always()
         uses: actions/upload-artifact@v4
