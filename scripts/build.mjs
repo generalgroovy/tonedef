@@ -5,13 +5,11 @@ import path from "node:path";
 // Every published byte must be intentional. Never recursively copy a source
 // directory containing local experiments or package an old file left in dist.
 const modules = [
-  "analysis-context", "app", "audio", "exercises", "expression", "focused-practice",
+  "analysis-context", "app", "audio", "exercises", "expression", "fingering", "fingering-view", "focused-practice",
   "generation-worker", "generator", "help", "interval-view", "layout", "learning",
-  "model", "note-state", "practice-coach", "practice-options", "practice-ranges",
-  "practice-view", "practice", "project-storage", "range-controls", "recall-round",
-  "midi", "timbre",
-  "fingering", "fingering-view", "ui",
-  "recall", "theory", "workspace",
+  "midi", "model", "note-state", "practice-coach", "practice-history", "practice-journal", "practice-options", "practice-ranges",
+  "practice-view", "practice", "project-storage", "projects", "range-controls", "recall-round",
+  "recall", "theory", "timbre", "ui", "workspace",
 ];
 const files = [
   "index.html", "styles.css", "compact.css", "workspace.css", "favicon.svg",

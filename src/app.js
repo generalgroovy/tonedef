@@ -31,7 +31,6 @@ import {
   defaultPracticeRanges,
   example,
   History,
-  importProject,
   stringsOf,
   stringNumber,
   namedNotes,
@@ -40,7 +39,6 @@ import {
   editPosition,
   reconcileInstrument,
   instrumentImpact,
-  tabExport,
 } from "./model.js";
 import { practiceRangesView, installPracticeRanges, changedRange } from "./practice-ranges.js";
 import { installValueSliders, valueSlider } from './range-controls.js';
@@ -49,8 +47,9 @@ import { createRecall } from './recall.js';
 import { Player, playbackPlan } from "./audio.js";
 import { EXERCISE_RECIPES, PRACTICE_GOALS, matchingExercise, SEQUENCE_PATTERNS, RHYTHM_PATTERNS, applyExerciseRecipe } from "./exercises.js";
 import { createPracticeCoach } from './practice-coach.js';
+import { createPracticeHistory } from './practice-history.js';
+import { previewFingering } from './fingering-view.js';
 import { createFocusedPractice, stepGuide, passageLabel } from './focused-practice.js';
-import { practiceCard } from "./practice.js";
 import { installExpression } from "./expression.js";
 import { mountWorkspace, revealPanel, workspaceMode, simpleWorkspace, openInstrument, instrumentOpen, instrumentSection, workspaceSurface } from "./workspace.js";
 import { learningView, learningPitches, learningFeedback } from "./learning.js";
@@ -60,15 +59,10 @@ import { chordSegments, selectedInk } from "./layout.js";
 import { intervalWorkspace, signed } from "./interval-view.js";
 import { intervalContext } from "./analysis-context.js";
 import { hideHelp, prepareHelp } from "./help.js";
-import { createProjectStorage, MAX_COPIES, MAX_PROJECT_BYTES, projectJSON } from "./project-storage.js";
-const $ = (selector) => document.querySelector(selector),
-  esc = (value) =>
-    String(value ?? "")
-      .replaceAll("&", "&amp;")
-      .replaceAll("<", "&lt;")
-      .replaceAll(">", "&gt;")
-      .replaceAll('"', "&quot;")
-      .replaceAll("'", "&#39;");
+import { createProjectStorage } from "./project-storage.js";
+import { createProjects } from "./projects.js";
+import { esc } from "./ui.js";
+const $ = (selector) => document.querySelector(selector);
 const projectStorage = createProjectStorage();
 const { project: initial, notice: bootNotice } = projectStorage.restore(firstSteps, example);
 const history = new History(initial);
@@ -180,6 +174,7 @@ const player = new Player(
   },
 );
 const project = () => history.project;
+const handleProjectAction = createProjects({ project, projectStorage, commit, openModal, notify, attempt });
 const lessonPlayer = new Player(id => {
   if (id) {
     const midi = lessonPitches[Number(id.slice(6))];
@@ -204,7 +199,13 @@ const recall = createRecall({
   beforeListen: () => { player.stop(); lessonPlayer.stop(); expression.stop(); },
 });
 const practiceFocus = createFocusedPractice({project,changed:()=>{player.stop();render();},error:message=>notify(message,true)});
-const practiceCoach = createPracticeCoach({project:()=>({...project(),events:practiceFocus.events()}),scope:()=>JSON.stringify(practiceFocus.range()),changeTempo:tempo=>setSetting('tempo',tempo)});
+const practiceHistory = createPracticeHistory({ openModal, notify, resume({ project: snapshot, range }) {
+  commit(snapshot, "Practice passage reopened. Undo restores your previous project.", range);
+  document.getElementById('coach-start')?.focus();
+} });
+const practiceCoach = createPracticeCoach({
+  project, range: practiceFocus.range, changeTempo: tempo => setSetting('tempo', tempo), ...practiceHistory,
+});
 async function playPattern() {
   const practice = workspaceMode() === 'practice';
   playbackRange = practice ? practiceFocus.range() : null;
@@ -315,10 +316,28 @@ function persist() {
     return false;
   }
 }
-function commit(next, message) {
+// Store passage choices alongside the in-memory history objects only. Opening
+// a check or applying a suggestion can now be undone without losing the loop.
+const historyRanges = new WeakMap();
+function navigateHistory(action) {
+  if (!(action === 'undo' ? history.past : history.future).length) return;
+  player.stop();
+  // A just-reversed action must not keep reporting success over the controls.
+  $("#toast")?.remove();
+  historyRanges.set(project(), practiceFocus.range());
+  history[action]();
+  const range = historyRanges.get(project());
+  if (range) practiceFocus.restore(range);
+  persist();
+  render();
+}
+function commit(next, message, practiceRange) {
   const started = performance.now();
   player.stop();
+  const previousRange = practiceFocus.range();
   history.commit(next);
+  historyRanges.set(history.past.at(-1), previousRange);
+  if (practiceRange) practiceFocus.restore(practiceRange);
   saveAllowed = true;
   const saved = persist();
   render();
@@ -442,6 +461,7 @@ function field(id, customLabel) {
   return `<div class="setting ${def.type === "checkbox" ? "boolean" : ""}"><label for="setting-${id}">${esc(label)}</label><div class="setting-input">${input}${randomBox(id)}</div></div>`;
 }
 function optionLabel(id, v) {
+  if (id === "waveform" && v === "guitar") return "Plucked · guitar / bass";
   if (id === "sequencePattern") return SEQUENCE_PATTERNS.find(p => p.id === v)?.label ?? v;
   if (id === "rhythmPattern") return RHYTHM_PATTERNS.find(p => p.id === v)?.label ?? v;
   if (id === "tonic") return pretty(TONICS[v]);
@@ -866,6 +886,9 @@ function openModal(html) {
   hideHelp();
   prepareHelp(modal);
   modal.showModal();
+  modal.scrollTop = 0;
+  modal.querySelector('.modal-close').focus({ preventScroll: true });
+  return modal;
 }
 function instrumentChange(s) {
   const impact = instrumentImpact(project(), s);
@@ -897,15 +920,6 @@ function setSetting(id, value) {
   }
   next.settings[id] = value;
   commit(next);
-}
-function download(name, text, type) {
-  const blob = new Blob([text], { type });
-  const url = URL.createObjectURL(blob),
-    anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = name;
-  anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function runGeneration(mode) {
   player.stop();
@@ -973,43 +987,6 @@ function runGeneration(mode) {
   if (mode === 'variation') candidate.settings.seed = candidate.settings.seed % 2147483646 + 1;
   request.postMessage({ mode: mode === 'variation' ? 'generate' : mode, project: candidate });
   render();
-}
-let librarySnapshot;
-function projectsModal(name = project().title) {
-  librarySnapshot = projectStorage.library();
-  const { copies, problem, raw } = librarySnapshot;
-  const full = copies.length >= MAX_COPIES;
-  const rows = copies.map((copy, index) => {
-    if (!copy) return '<p>Unreadable copy</p>';
-    const title = esc(copy.title || "Untitled");
-    return `<div class="saved-copy">
-      <button data-load-project="${index}" aria-label="Open ${title}">${title} <small>${copy.events.length} events</small></button>
-      <button data-export-copy="${index}" aria-label="Export ${title} as JSON">Export</button>
-      ${problem ? "" : `<button data-delete-copy="${index}" aria-label="Delete ${title}">Delete</button>`}
-    </div>`;
-  });
-  openModal(
-    `<h2>Your projects</h2>
-    <label class="preset-field">Name for saved copy<input id="save-name" maxlength="120" value="${esc(name)}"></label>
-    <p>Copies stay in this browser. Export JSON to keep an editable backup.</p>
-    ${problem ? `<p role="alert">${esc(problem)}</p>${raw != null ? '<button data-action="recover-library">Download original library data</button>' : ""}` : ""}
-    ${full && !problem ? `<p role="status">All ${MAX_COPIES} spaces are full. Export and delete a copy to make space.</p>` : ""}
-    <div class="button-row">
-      <button class="primary" data-action="save-library" ${problem || full ? "disabled" : ""}>Save named copy</button>
-      <button data-action="new-project">New blank project</button>
-      <button data-action="export-json">Export JSON</button>
-      <button data-action="export-tab">Export tab</button>
-      <button data-action="export-practice">Export practice card</button>
-      <button data-action="import-project">Import JSON</button>
-      <input id="import-file" type="file" accept=".json,application/json" hidden>
-    </div>
-    <div class="saved-projects">
-      ${rows.length ? `<h3>Open a saved copy · ${rows.length} / ${MAX_COPIES}</h3>` : ""}
-      ${rows.join("") || (problem ? "" : "<p>No named copies saved yet.</p>")}
-    </div>`,
-  );
-  $(".saved-projects").before($("#dialog-feedback"));
-  $("#save-name").focus();
 }
 document.addEventListener("click", (event) => {
   const target = event.target.closest("button");
@@ -1129,23 +1106,12 @@ document.addEventListener("click", (event) => {
       );
       return;
     }
-    if (target.dataset.loadProject !== undefined) {
-      commit(librarySnapshot.copies[Number(target.dataset.loadProject)], "Project loaded.");
-      return;
-    }
-    if (target.dataset.exportCopy !== undefined) {
-      const copy = librarySnapshot.copies[Number(target.dataset.exportCopy)];
-      download("tonedef-copy.json", projectJSON(copy, true), "application/json");
-      return;
-    }
-    if (target.dataset.deleteCopy !== undefined) {
-      const index = Number(target.dataset.deleteCopy);
-      const title = librarySnapshot.copies[index].title || "Untitled";
-      if (window.confirm(`Delete the saved copy “${title}”? This cannot be undone. Your open project will stay unchanged.`)) {
-        projectStorage.deleteCopy(librarySnapshot, index);
-        projectsModal($("#save-name").value);
-        notify("Saved copy deleted.");
-      }
+    if (handleProjectAction(target)) return;
+    if (target.dataset.action === 'suggest-fingering') {
+      previewFingering(project(), practiceFocus.range(), openModal, (next, range) => {
+        commit(next, 'Positions applied. Undo restores the original fingering.', range);
+        document.getElementById('practice-fingering')?.focus();
+      });
       return;
     }
     const action = target.dataset.action;
@@ -1179,10 +1145,7 @@ document.addEventListener("click", (event) => {
       panel.scrollIntoView({behavior: "instant", block: "nearest"});
       document.getElementById("setting-fretMin")?.focus({preventScroll:true});
     } else if (action === "undo" || action === "redo") {
-      player.stop();
-      history[action]();
-      persist();
-      render();
+      navigateHistory(action);
     } else if (action === "play") {
       lessonPlayer.stop(); showHeardPitch(null);
       expression.stop();
@@ -1200,8 +1163,6 @@ document.addEventListener("click", (event) => {
       revealPanel("inspector");
       $(".inspector").scrollIntoView({ behavior: "smooth", block: "start" });
     }
-    else if (action === "projects") projectsModal();
-    else if (action === "import-project") $("#import-file").click();
     else if (action === "close-modal") {
       $("#modal").close();
       if (pendingInstrument) {
@@ -1210,7 +1171,7 @@ document.addEventListener("click", (event) => {
         document.getElementById(pendingInstrumentOrigin)?.focus({preventScroll:true});
         pendingInstrumentOrigin = null;
       }
-    } else if (action === "help" && simpleWorkspace()) openModal('<h2>Learn, practise & edit</h2><p>In Learn, tap a note and find it on the guitar. Choose Notes, Steps, Scales, Intervals, Chords or Modes.</p><p>In Practice, choose a goal, then New pattern. Shape next pattern holds the order, rhythm, string and fret choices. Check Random beside anything you want to vary. Choose a passage to work on a small part; Listen → play gives you a turn with the click.</p><p>Instrument beside the neck opens tuning, sound and display in place. Back returns to your lesson or practice. On smaller screens, the bottom navigation jumps between choices, fretboard and pattern. Studio holds writing and detailed theory. More → Projects saves and opens patterns; Backup downloads a copy.</p><p>Keyboard: Tab moves between controls. Left/right arrows switch setup tabs. Arrow keys move on the neck; hold Enter or Space to hear a note. Escape returns from setup or stops playback. Undo: Ctrl/Command + Z.</p>');
+    } else if (action === "help" && simpleWorkspace()) openModal('<h2>Learn, practise & edit</h2><p>In Learn, tap a note and find it on the guitar. Choose Notes, Steps, Scales, Intervals, Chords or Modes.</p><p>In Practice, choose a goal, then New pattern. Shape next pattern holds the order, rhythm, string and fret choices. Check Random beside anything you want to vary. Choose a passage to work on a difficult move and preview easier positions. Check your progress lets you rate passes and save a passage to revisit. Listen → play gives you a turn with the click.</p><p>Instrument beside the neck opens tuning, sound and display in place. Back returns to your lesson or practice. On smaller screens, the bottom navigation jumps between choices, fretboard and pattern. Studio holds writing and detailed theory. More → Projects saves, opens and exports patterns, including MIDI.</p><p>Keyboard: Tab moves between controls. Left/right arrows switch setup tabs. Arrow keys move on the neck; hold Enter or Space to hear a note. Escape returns from setup or stops playback. Undo: Ctrl/Command + Z.</p>');
     else if (action === "help")
       openModal(
         `<h2>Controls & shortcuts</h2><ol><li>Choose a tonic and collection. The rings on the neck show its tones.</li><li>In Chord mode, click a position on each string. A second click removes it; another fret on that string replaces it.</li><li>In Melody mode, edit the selected event or turn on Append / record to play in a sequence.</li><li>Right-click a note to change the key collection. On touch, select Edit key. Keyboard: arrows move, Enter/Space edits, Shift F10 edits the key.</li><li>Select timeline cards to inspect notes, intervals and chord transitions. Play hears exactly those events.</li><li>Choose an exercise recipe, adjust its rules, then Generate. Variation changes only the seed. Lock an event to keep it in the next result. Advanced randomization changes checked settings.</li></ol><p>Scale compatibility is not a diagnosis of key. Chord names can be ambiguous. Colored intervals always have a labeled reference.</p><p>Undo/redo: Ctrl or Command + Z / Shift Z. Space on the page toggles playback; inside the fretboard it edits the focused position.</p>`,
@@ -1297,29 +1258,7 @@ document.addEventListener("click", (event) => {
           throw Error("Unlock these events before reordering them.");
         [p.events[i], p.events[j]] = [p.events[j], p.events[i]];
       });
-    else if (action === "new-project")
-      commit(
-        defaultProject(),
-        "New blank project. Undo returns to your previous work.",
-      );
-    else if (action === "save-library") {
-      projectStorage.addCopy(librarySnapshot, { ...project(), title: $("#save-name").value });
-      projectsModal();
-      notify("Named copy saved on this device.");
-    } else if (action === "recover-library") {
-      download("tonedef-library-recovery.txt", librarySnapshot.raw, "text/plain");
-    } else if (action === "retry-save") {
-      if (persist()) notify("Saved on this device.");
-    } else if (action === "export-json")
-      download(
-        "tonedef-project.json",
-        projectJSON(project(), true),
-        "application/json",
-      );
-    else if (action === "export-tab")
-      download("tonedef-pattern.txt", tabExport(project()), "text/plain");
-    else if (action === "export-practice")
-      download("tonedef-practice.md", practiceCard(project()), "text/markdown");
+    else if (action === "retry-save" && persist()) notify("Saved on this device.");
   });
 });
 document.addEventListener("contextmenu", (event) => {
@@ -1332,36 +1271,6 @@ document.addEventListener("contextmenu", (event) => {
     commit(editPosition(project(), stringId, Number(fret), true));
   });
 });
-let importRevision = 0;
-async function readImport(input, file) {
-  const revision = ++importRevision;
-  input.value = "";
-  if (file.size > MAX_PROJECT_BYTES) {
-    notify("Project file exceeds 500 KB.", true);
-    return;
-  }
-  // Closing Projects, picking another file or rendering a changed project
-  // invalidates both late results and late errors from the old picker.
-  const current = () => revision === importRevision && input.isConnected && input.closest("dialog[open]");
-  notify("Reading project…");
-  let text;
-  try {
-    text = await file.text();
-  } catch {
-    if (current()) notify("Could not read this file. Choose it again or try another JSON backup.", true);
-    return;
-  }
-  if (!current()) return;
-  attempt(() => {
-    try {
-      commit(importProject(text), "Project imported.");
-    } catch (error) {
-      if (error instanceof SyntaxError)
-        throw Error("This file is not valid JSON. Choose a ToneDef JSON backup and try again.");
-      throw error;
-    }
-  });
-}
 document.addEventListener("change", (event) => {
   const el = event.target;
   attempt(() => {
@@ -1438,14 +1347,13 @@ document.addEventListener("change", (event) => {
     else if (el.id === "transition-pair") {
       transitionIndex = Number(el.value);
       render();
-    } else if (el.id === "import-file" && el.files[0])
-      readImport(el, el.files[0]);
+    }
   });
 });
 document.addEventListener("keydown", (event) => {
   if (event.key === 'Escape') {lessonPlayer.stop();player.stop();expression.stop();}
   const target = event.target;
-  if (target.matches("input,textarea,select")) return;
+  if (target.matches("input,textarea,select") || target.closest("dialog[open]")) return;
   if (target.dataset.pos) {
     const [stringId, fretText] = target.dataset.pos.split(":"),
       fret = Number(fretText),
@@ -1476,10 +1384,7 @@ document.addEventListener("keydown", (event) => {
   }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
     event.preventDefault();
-    player.stop();
-    history[event.shiftKey ? "redo" : "undo"]();
-    persist();
-    render();
+    navigateHistory(event.shiftKey ? "redo" : "undo");
   } else if (
     event.code === "Space" &&
     !target.closest("button,dialog,summary")

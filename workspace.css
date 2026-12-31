@@ -331,6 +331,31 @@ body:is([data-workspace="learn"],[data-workspace="practice"]) input[type="checkb
 .practice-coach .coach-disclaimer { font-size: .78rem; }
 .practice-coach .coach-check { color: var(--ink); }
 .practice-coach .coach-status { min-height: 3em; }
+#practice-fingering { margin-top: 8px; width: 100%; color: var(--accent); }
+.practice-history { width: min(475px, 100%); overflow-wrap: anywhere; }
+.practice-history h3, .practice-history label, .modal-content > h3 {
+  display: block; font-size: .96rem; line-height: 1.4; margin: 14px 0 6px;
+}
+.practice-history input { display: block; width: 100%; margin: 6px 0 12px; }
+.practice-history .button-row, .modal-content > .button-row { flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.practice-history button, .modal-content > .button-row button {
+  min-height: 44px; max-width: 100%; white-space: normal; overflow-wrap: anywhere;
+}
+.session-card { border-top: 1px solid var(--line); padding-bottom: 6px; }
+.session-card [data-remove], #history-clear { color: #ffbfa7; }
+.practice-history p.session-note { color: var(--ink); padding-left: 10px; border-left: 2px solid #8797aa; }
+.review-card, .modal-content p.movement-score {
+  background: #222f2b; border: 1px solid #40594a; border-radius: 10px; padding: 14px; margin-bottom: 12px;
+}
+.review-card h3, .movement-score strong { color: var(--accent); margin-top: 0; font-size: 1rem; }
+.review-card details { margin-top: 10px; }
+.review-card summary { padding: 10px 0; cursor: pointer; }
+.review-card [data-review] { display: block; margin-top: 6px; width: 100%; }
+.position-preview { overflow: auto; max-height: 32vh; margin-bottom: 10px; }
+.position-preview table { width: 100%; font-size: .86rem; text-align: left; border-collapse: collapse; }
+.position-preview :is(th,td) { padding: 9px 5px; border-bottom: 1px solid var(--line); }
+.position-preview thead th { position: sticky; top: 0; background: var(--panel); }
+.position-preview td:last-child { color: var(--accent); }
 .learning-controls:has(> :only-child) { grid-template-columns: minmax(0,1fr); }
 .learning-controls:has(> :only-child) .setting { display: grid; grid-template-columns: 1fr 100px; align-items: center; }
 .learning-pitch.is-changed { border-style: dashed; border-color: var(--accent); }

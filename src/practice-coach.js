@@ -1,12 +1,19 @@
-import { midiOf, stringsOf } from './model.js';
-const esc = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
+import { clone, midiOf, stringsOf } from './model.js';
+import { passageEvents } from './focused-practice.js';
+import { esc } from './ui.js';
 
 // These are self-reported passes, not a measurement of performance or skill.
-export const freshPracticeSession = () => ({ active:false, streak:0, passes:0, best:null, tempo:null, message:'' });
-export function practiceIdentity(project) {
+export const freshPracticeSession = () => ({ active:false, attempts:[], streak:0, passes:0, best:null, tempo:null, message:'' });
+export function practiceIdentity(project, offset = 0) {
   const s = project.settings;
-  return JSON.stringify([s.tonic,s.keyMask,s.capo,stringsOf(s),s.meter,
-    project.events.map(e => [e.kind,e.duration,e.picking,e.fingers,e.notes.map(n => [n.stringId,n.fret,midiOf(n,s)])])]);
+  // Alternate strokes follow the pattern index, even inside a passage.
+  return JSON.stringify([s.tonic, s.keyMask, s.capo, stringsOf(s).map(string => string.open), s.meter,
+    project.events.map((e, i) => {
+      const stroke = e.picking === 'alternate' ? (offset + i) % 2 ? 'up' : 'down' : e.picking;
+      const notes = [...e.notes].sort((a,b) => Number(a.stringId.slice(1)) - Number(b.stringId.slice(1)));
+      return [e.kind, e.duration, notes.length && stroke, stroke === 'fingers' && notes.length ? e.fingers : '',
+        notes.map(n => [n.stringId,n.fret,midiOf(n,s)])];
+    })]);
 }
 export function practiceSessionStep(state, action, tempo) {
   if (!Number.isInteger(tempo) || tempo < 30 || tempo > 240) throw Error('Practice tempo must be 30–240 bpm.');
@@ -18,6 +25,7 @@ export function practiceSessionStep(state, action, tempo) {
     next.tempo = tempo; next.streak = 0;
     next.message = 'Tempo changed. Build three clean passes at this speed.';
   }
+  if (action === 'clean' || action === 'retry') next.attempts = [...state.attempts, { tempo, rating: action }];
   if (action === 'clean') {
     next.passes++; next.streak = Math.min(3,next.streak + 1);
     if (next.streak === 3) { next.best = Math.max(next.best ?? 0,tempo); next.message = 'Three clean passes. Stay here, or try a small speed increase.'; }
@@ -38,39 +46,95 @@ export function practiceTiming(project) {
   return `${pace} · ${Number(seconds.toFixed(1))} seconds per pass. A step can be a note, chord or rest.`;
 }
 
-export function createPracticeCoach({project,changeTempo,scope = () => ''}) {
-  let session=freshPracticeSession(), signature='';
+export function createPracticeCoach({ project, range, changeTempo, finish, history }) {
+  let session = freshPracticeSession(), signature = '', started, lastRated;
   function sync() {
-    const p=project(), identity=practiceIdentity(p)+scope();
-    if(signature && signature!==identity) session=freshPracticeSession();
-    signature=identity;
-    session=practiceSessionStep(session,'sync',p.settings.tempo);
+    const p = project(), scope = range();
+    const passage = { ...p, events: passageEvents(p, scope) };
+    const identity = practiceIdentity(passage, scope.min - 1) + JSON.stringify(scope);
+    if (signature && signature !== identity) session = freshPracticeSession();
+    signature = identity;
+    session = practiceSessionStep(session, 'sync', p.settings.tempo);
+    return passage;
   }
   function content() {
-    sync(); const p=project(),tempo=p.settings.tempo;
+    const p = sync(), tempo = p.settings.tempo;
     return `<p class="practice-timing">${esc(practiceTiming(p))}</p>${session.active ? `
       <p class="coach-check">Even timing · clear notes · relaxed movement</p>
-      <div class="coach-progress" aria-label="${session.streak} of 3 clean passes">${[1,2,3].map(n=>`<span class="${n<=session.streak?'complete':''}" aria-hidden="true">${n<=session.streak?'✓':n}</span>`).join('')}<span>at ${tempo} bpm</span></div>
+      <div class="coach-progress" role="group" aria-label="${session.streak} of 3 clean passes">${[1,2,3].map(n=>`<span class="${n<=session.streak?'complete':''}" aria-hidden="true">${n<=session.streak?'✓':n}</span>`).join('')}<span>at ${tempo} bpm</span></div>
       <p class="coach-status" role="status">${esc(session.message)}</p>
-      <div class="coach-actions"><button id="coach-clean" data-coach="clean">Clean pass</button><button id="coach-retry" data-coach="retry">Needs work</button>${session.streak>=3&&tempo<240?`<button id="coach-faster" data-coach="faster">Try ${Math.min(240,tempo+5)} bpm →</button>`:''}${tempo>30?`<button id="coach-slower" data-coach="slower">Slower −5 bpm</button>`:''}<button id="coach-end" data-coach="end">End session</button></div>
-      <small>${session.passes} self-reported clean ${session.passes===1?'pass':'passes'}${session.best?` · three-pass best ${session.best} bpm`:''}. This session only.</small>` : `<p>Play the current passage on your instrument, then mark how it went. Build three clean passes before trying a faster tempo.</p><button id="coach-start" data-coach="start" ${p.events.some(e=>e.notes.length)?'':'disabled'}>Start self-check</button>`}
-      <p class="coach-disclaimer">You judge timing, tone and technique. ToneDef does not listen to your instrument.</p>`;
+      <div class="coach-actions">
+        <button id="coach-clean" data-coach="clean">Clean pass</button>
+        <button id="coach-retry" data-coach="retry">Needs work</button>
+        ${session.streak>=3 && tempo<240 ? `<button id="coach-faster" data-coach="faster">Try ${Math.min(240,tempo+5)} bpm →</button>` : ''}
+        ${tempo>30 ? '<button id="coach-slower" data-coach="slower">Slower −5 bpm</button>' : ''}
+      </div>
+      <small>${session.passes} clean · ${session.attempts.length - session.passes} marked “Needs work”${session.best?` · three-pass best ${session.best} bpm`:''}</small>`
+      : `<p>Play the passage on your instrument and rate each pass. Try three clean passes before speeding up.</p>
+         ${lastRated ? '<p role="status">Passage changed. You can still save the last self-check before starting another.</p>' : ''}`}
+      <div class="coach-actions">
+        ${!session.active ? `<button id="coach-start" data-coach="start" ${p.events.some(e=>e.notes.length)?'':'disabled'}>Start self-check</button>` : ''}
+        ${lastRated ? `<button class="primary" id="coach-finish" data-coach="finish">${session.active ? 'Finish & save…' : 'Save last check…'}</button>` : ''}
+        ${session.active || lastRated ? `<button id="coach-end" data-coach="end">${lastRated ? 'Discard' : 'End session'}</button>` : ''}
+        <button id="coach-history" data-coach="history">Practice history</button>
+      </div>
+      <p class="coach-disclaimer">You judge each pass. ToneDef does not listen. Save before reloading.</p>`;
   }
-  function update(previousFocus) {
-    const node=document.getElementById('practice-coach-body'); if(!node)return;
-    const focus=previousFocus ?? document.activeElement?.id; node.innerHTML=content();
-    document.querySelector('#practice-coach > summary').textContent='Check your progress'+(session.active?' · session active':'');
-    if(focus?.startsWith('coach-')) (document.getElementById(focus)??document.getElementById(session.active?'coach-clean':'coach-start'))?.focus({preventScroll:true});
+  function summary() {
+    return 'Check your progress' + (session.active ? ' · session active' : lastRated ? ' · unsaved' : ' & history');
   }
-  document.addEventListener('click',event=>{
-    const action=event.target.closest?.('[data-coach]')?.dataset.coach; if(!action)return;
-    const focus=document.activeElement?.id;
-    sync();
-    const tempo=project().settings.tempo;
-    if(action==='faster'&&session.active&&session.streak>=3) changeTempo(Math.min(240,tempo+5));
-    else if(action==='slower'&&session.active) changeTempo(Math.max(30,tempo-5));
-    else session=practiceSessionStep(session,action,tempo);
+  function update(focus) {
+    const node = document.getElementById('practice-coach-body');
+    if (!node) return;
+    node.innerHTML = content();
+    document.querySelector('#practice-coach > summary').textContent = summary();
+    if (focus?.startsWith('coach-')) {
+      const fallback = session.active ? 'coach-clean' : 'coach-start';
+      (document.getElementById(focus) ?? document.getElementById(fallback))?.focus({ preventScroll: true });
+    }
+  }
+  function reset() {
+    session = freshPracticeSession();
+    lastRated = null;
+  }
+  document.addEventListener('click', event => {
+    const action = event.target.closest?.('[data-coach]')?.dataset.coach;
+    if (!action) return;
+    const focus = document.activeElement?.id;
+    const { settings: { tempo } } = sync();
+    if (action === 'history') return history();
+    if (action === 'finish' && lastRated) {
+      const draft = lastRated;
+      return finish(draft, () => {
+        if (lastRated !== draft) return;
+        reset();
+        update('coach-history');
+      });
+    }
+    if (action === 'start' || action === 'end') {
+      if (lastRated && !window.confirm('Discard this unsaved self-check? Your pattern will stay unchanged.')) return;
+      reset();
+      if (action === 'start') {
+        started = { tempo, time: performance.now() };
+        session = practiceSessionStep(session, 'start', tempo);
+      }
+    } else if (action === 'faster' && session.active && session.streak >= 3) {
+      changeTempo(Math.min(240, tempo + 5));
+    } else if (action === 'slower' && session.active) {
+      changeTempo(Math.max(30, tempo - 5));
+    } else if (session.active && (action === 'clean' || action === 'retry')) {
+      session = practiceSessionStep(session, action, tempo);
+      // A new pattern resets the live streak, but keep the last rated version
+      // available until the player explicitly discards, saves or starts again.
+      lastRated = {
+        project: clone(project()), range: range(), session: { ...session, startTempo: started.tempo },
+        elapsedSeconds: Math.round((performance.now() - started.time) / 1000), finishedAt: Date.now(),
+      };
+    }
     update(focus);
   });
-  return { view:()=>{ sync(); return `<details id="practice-coach" class="practice-coach"><summary>Check your progress${session.active?' · session active':''}</summary><div id="practice-coach-body">${content()}</div></details>`; } };
+  return { view() {
+    const body = content();
+    return `<details id="practice-coach" class="practice-coach"><summary>${summary()}</summary><div id="practice-coach-body">${body}</div></details>`;
+  } };
 }
