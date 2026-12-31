@@ -10,6 +10,7 @@ const modules = [
   "model", "note-state", "practice-coach", "practice-options", "practice-ranges",
   "practice-view", "practice", "project-storage", "range-controls", "recall-round",
   "midi", "timbre",
+  "fingering", "fingering-view", "ui",
   "recall", "theory", "workspace",
 ];
 const files = [
