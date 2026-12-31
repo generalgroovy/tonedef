@@ -1,6 +1,7 @@
 import { windowTrack, valueSlider } from './range-controls.js';
 import { defaultPracticeOptions } from './practice-options.js';
 import { stringNumber, stringsOf } from './model.js';
+import { RHYTHM_PATTERNS } from './exercises.js';
 import { spellPitch, pretty } from './theory.js';
 const escape = value => String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const disabledControl = (html, id, disabled) => disabled
@@ -22,7 +23,11 @@ export function practiceControls(project, {field, keyFields, recipes, ranges, co
     if (s.sequencePattern !== 'free') rules.push({ steps:'Scale steps', thirds:'Thirds', groups3:'Groups of 3', groups4:'Groups of 4' }[s.sequencePattern]);
     if (s.melodicContour !== 'random') rules.push({ ascending:'Ascending', descending:'Descending', arch:'Up & down' }[s.melodicContour]);
   }
-  if (s.rhythmPattern !== 'steady') rules.push({ 'eighth-quarter':'Long & short', triplets:'Triplets', syncopated:'Dotted rhythm' }[s.rhythmPattern]);
+  const rhythm = RHYTHM_PATTERNS.find(pattern => pattern.id === s.rhythmPattern);
+  if (rhythm?.durations) rules.push(rhythm.label);
+  const rhythmDetail = rhythm?.durations
+    ? `<p class="practice-rule-summary">${escape(rhythm.description)}</p>`
+    : field('duration','Note length');
   if (s.practiceRanges.some(range => range.min !== 0 || range.max !== 36)) rules.push('Custom frets');
   if (!s.inKey) rules.push('Outside scale allowed');
   if (s.restRate) rules.push('Rests');
@@ -40,7 +45,7 @@ export function practiceControls(project, {field, keyFields, recipes, ranges, co
     ${singleNotes ? `<div class="practice-row"><label for="practice-notesPerString">Notes per string<select id="practice-notesPerString" data-practice="notesPerString" ${p.notesPerStringRandom?'disabled':''}>${Array.from({length:17},(_,n) => `<option value="${n}" ${p.notesPerString===n?'selected':''}>${n || 'Any'}</option>`).join('')}</select></label>${random('notesPerStringRandom','group size')}</div>${p.notesPerStringRandom ? bounds('notesPerString','Fewest per string','Most per string',16) : ''}` : ''}
     ${groupingConflict ? '<div id="practice-grouping-conflict" class="practice-conflict"><p>Chords play strings together. Notes per string needs a single-note pattern.</p><button id="practice-free-strings" data-action="practice-free-strings">Use free string choice</button></div>' : ''}
     ${activeRules.length?`<p class="practice-rule-summary">Active rules${escape(summary)}</p>`:''}
-    <details id="practice-more"><summary>Order, rhythm & picking</summary>${s.generationType==='melody'?`${field('sequencePattern','Note order')}${field('melodicContour','Direction')}`:''}${field('rhythmPattern','Rhythm')}${s.rhythmPattern==='steady'?field('duration','Note length'):''}${field('picking','Picking for new notes')}${s.picking==='fingers'?field('fingerPattern','Finger order'):''}${field('metronome')}</details>
+    <details id="practice-more"><summary>Order, rhythm & picking</summary>${s.generationType==='melody'?`${field('sequencePattern','Note order')}${field('melodicContour','Direction')}`:''}${field('rhythmPattern','Rhythm')}${rhythmDetail}${field('picking','Picking for new notes')}${s.picking==='fingers'?field('fingerPattern','Finger order'):''}${field('metronome')}</details>
       ${ranges}<details id="practice-reach"><summary>Pitch, reach & rests</summary>${reach.map(id=>field(id)).join('')}</details>
     </details>
     <details id="practice-info"><summary>Info</summary><p>Drag a slider for a value. Drag either numbered end of a range, or its middle grip to move both ends. Type an exact number at any time. Arrows adjust by one; Shift + arrows on a range adjusts by five. Escape cancels a drag; Undo reverses a finished change.</p><p>Random changes only the checked choices. Selected strings are the available pool; disabled strings can be enabled in Instrument → Each string & octave. Notes or chords sets the number of pattern steps; a rest replaces one step.</p><p>Notes per string plays that many notes on each chosen string, from low to high, then starts again. The last group may be shorter. Rests do not count toward a string group. Choose Any for free string changes. This applies to single-note patterns.</p><p>Keep a pattern card to preserve it. If your choices cannot fit a kept card, adjust the choices or release it. Undo brings back your previous pattern.</p><p>The fretboard plays when you tap it. Instrument beside the neck opens tuning, sound and display. Use Studio to edit notes or explore the full theory tools.</p></details>`;

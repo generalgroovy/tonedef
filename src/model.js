@@ -131,6 +131,7 @@ export const SCHEMA = {
   ),
   rhythmPattern: choice("Generated rhythm", "Rhythm", "steady", [
     "steady", "eighth-quarter", "triplets", "syncopated",
+    "swing", "gallop", "reverse-gallop", "tresillo",
   ]),
   picking: choice("Picking", "Technique", "free", [
     "free",
@@ -393,6 +394,7 @@ export function validateProject(p) {
         throw Error("Notes need unique IDs.");
       noteIds.add(n.id);
       if (
+        typeof n.stringId !== "string" ||
         !/^s(?:[0-9]|1[01])$/.test(n.stringId) ||
         Number(n.stringId.slice(1)) >= p.settings.stringCount ||
         !Number.isInteger(n.fret) ||

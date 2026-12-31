@@ -18,9 +18,13 @@ export const SEQUENCE_PATTERNS = catalogue([
 
 export const RHYTHM_PATTERNS = catalogue([
   { id: "steady", label: "Even notes", description: "Every new event uses the selected note length.", durations: null },
-  { id: "eighth-quarter", label: "Eighth + quarter", description: "Alternate an eighth and a quarter note: 48, 96 ticks.", durations: [48, 96] },
-  { id: "triplets", label: "Eighth-note triplets", description: "Three equal notes per quarter-note beat: 32, 32, 32 ticks.", durations: [32, 32, 32] },
-  { id: "syncopated", label: "Dotted pulse", description: "Dotted eighth, sixteenth, eighth, eighth: 72, 24, 48, 48 ticks. Locks or rests can change the resulting accents.", durations: [72, 24, 48, 48] },
+  { id: "eighth-quarter", label: "Eighth + quarter", description: "Count three equal parts. Play on 1 and 2, then hold through 3.", durations: [48, 96] },
+  { id: "triplets", label: "Eighth-note triplets", description: "Fit three equal notes into a quarter note. Count 1-trip-let, 2-trip-let.", durations: [32, 32, 32] },
+  { id: "syncopated", label: "Dotted pulse", description: "Count 1-e-and-a, 2-e-and-a. Play on 1, the last “a” of 1, then 2 and its “and”.", durations: [72, 24, 48, 48] },
+  { id: "swing", label: "Swing eighths", description: "Count 1-trip-let. Play on 1 and “let” for a long and short pair in each quarter note.", durations: [64, 32] },
+  { id: "gallop", label: "Gallop", description: "One eighth and two sixteenths per quarter note. Count 1, and, a.", durations: [48, 24, 24] },
+  { id: "reverse-gallop", label: "Reverse gallop", description: "Two sixteenths and an eighth per quarter note. Count 1, e, and.", durations: [24, 24, 48] },
+  { id: "tresillo", label: "3 + 3 + 2", description: "Group eight eighth notes into three, three and two. In 4/4 play on 1, the “and” of 2, and 4.", durations: [144, 144, 96] },
 ]);
 
 export function generatedDuration(settings, eventIndex) {

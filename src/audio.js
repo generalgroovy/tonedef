@@ -1,5 +1,6 @@
 import { midiOf, PPQ } from "./model.js";
 import { frequency } from "./theory.js";
+import { instrument, pluck } from "./timbre.js";
 export function playbackPlan(project, {from = 0, to = project.events.length - 1, countIn = false, response = false} = {}) {
   const s = project.settings,
     secondsPerTick = 60 / s.tempo / PPQ;
@@ -25,7 +26,9 @@ export function playbackPlan(project, {from = 0, to = project.events.length - 1,
       index,
       start,
       duration,
+      stroke,
       notes: notes.map((n, i) => ({
+        stringId: n.stringId,
         midi: midiOf(n, s),
         offset: event.kind === "chord" && stroke !== "fingers"
           ? Math.min(0.025, duration / (notes.length + 1)) * i
@@ -56,6 +59,22 @@ export function playbackPlan(project, {from = 0, to = project.events.length - 1,
     secondsPerTick,
   };
 }
+function holdGain(envelope, at, fallback) {
+  if (typeof envelope.cancelAndHoldAtTime === "function") {
+    envelope.cancelAndHoldAtTime(at);
+  } else {
+    // Older engines only expose the current level. A quick tap can have
+    // a release in the future. Approach the level without a sudden jump.
+    const level = Math.max(0.0001, envelope.value || fallback);
+    envelope.cancelScheduledValues(at);
+    envelope.linearRampToValueAtTime(level, at);
+  }
+}
+
+// Keep simultaneous voices at a similar perceived level to one note.
+const outputLevel = (settings, count = 1) =>
+  (settings.volume / 100) * 0.22 / Math.sqrt(Math.max(1, count));
+
 export class Player {
   constructor(onStep = () => {}, onStop = () => {}) {
     this.onStep = onStep;
@@ -70,46 +89,31 @@ export class Player {
     this.context ??= new AudioContext();
     if (this.context.state === "suspended") await this.context.resume();
   }
-  voice(midi, start, duration, volume, wave = "guitar", held = false) {
-    if (volume <= 0) return;
+  voice(midi, start, duration, volume, wave = "guitar", held = false, stroke) {
+    if (volume <= 0 || duration <= 0) return;
     const ctx = this.context,
       osc = ctx.createOscillator(),
       gain = ctx.createGain();
-    let filter = null;
-    if (wave === "guitar") {
-      // A picked string has a rich attack whose upper partials decay first.
-      // The timbre is shared. Each note still owns its filter and gain envelope.
-      if (!this.guitarWave) {
-        const real = new Float32Array(17), imag = new Float32Array(17);
-        for (let h = 1; h < imag.length; h++)
-          imag[h] = Math.sin(Math.PI * h * 0.19) / (h * h * 0.19);
-        this.guitarWave = ctx.createPeriodicWave(real, imag);
-      }
-      osc.setPeriodicWave(this.guitarWave);
-      filter = ctx.createBiquadFilter();
-      filter.type = "lowpass";
-      filter.Q.value = 0.35;
-      const fundamental = frequency(midi);
-      filter.frequency.setValueAtTime(Math.min(ctx.sampleRate * 0.45, fundamental * 16), start);
-      filter.frequency.exponentialRampToValueAtTime(
-        Math.min(ctx.sampleRate * 0.45, Math.max(180, fundamental * 2.2)),
-        start + Math.min(0.3, duration * 0.8));
-    } else osc.type = wave;
     osc.frequency.value = frequency(midi);
     gain.gain.setValueAtTime(0, start);
-    gain.gain.linearRampToValueAtTime(
-      volume,
-      start + Math.min(wave === "guitar" ? 0.003 : 0.012, duration / 4),
-    );
-    if (wave === "guitar")
-      gain.gain.exponentialRampToValueAtTime(Math.max(0.0002, volume * 0.16), start + (held ? 0.8 : duration * 0.85));
-    else gain.gain.setValueAtTime(volume, start + duration * 0.65);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+    let filter;
+    if (wave === "guitar" || wave === "bass") {
+      filter = pluck(ctx, osc, gain.gain, { wave, stroke, start, duration, volume, held });
+    } else {
+      osc.type = wave;
+      gain.gain.linearRampToValueAtTime(volume, start + Math.min(0.012, duration / 4));
+      gain.gain.setValueAtTime(volume, start + duration * 0.65);
+    }
+    // Exponential ramps cannot end at zero. Finish with a short linear
+    // ramp so the trailing cleanup time never leaks into the next rest.
+    const fade = Math.min(0.002, duration * 0.01);
+    gain.gain.exponentialRampToValueAtTime(volume * 0.001, start + duration - fade);
+    gain.gain.linearRampToValueAtTime(0, start + duration);
     if (filter) osc.connect(filter).connect(gain).connect(ctx.destination);
     else osc.connect(gain).connect(ctx.destination);
     osc.start(start);
-    osc.stop(start + duration + 0.03);
-    const node = { osc, gain };
+    osc.stop(start + duration + Math.min(0.03, duration * 0.1));
+    const node = { osc, gain, start };
     this.voices.add(node);
     osc.onended = () => {
       osc.disconnect();
@@ -121,24 +125,19 @@ export class Player {
     return {
       pitch: (nextMidi) => {
         if (released || !this.voices.has(node) || !Number.isFinite(nextMidi)) return;
-        const hz = 440 * 2 ** ((Math.max(0, Math.min(129, nextMidi)) - 69) / 12);
-        osc.frequency.setTargetAtTime(hz, ctx.currentTime, 0.008);
+        const pitch = Math.max(0, Math.min(129, nextMidi));
+        osc.frequency.setTargetAtTime(frequency(pitch), ctx.currentTime, 0.008);
+        // Moving the cutoff in cents preserves its independent decay ramp.
+        filter?.detune.setTargetAtTime((pitch - midi) * 100, ctx.currentTime, 0.008);
       },
       release: () => {
         if (released || !this.voices.has(node)) return;
         released = true;
         const at = Math.max(ctx.currentTime, start + 0.16);
         const envelope = gain.gain;
-        if (typeof envelope.cancelAndHoldAtTime === 'function') {
-          envelope.cancelAndHoldAtTime(at);
-          envelope.exponentialRampToValueAtTime(0.0001, at + 0.14);
-        } else {
-          // Keep the short attack, then fade on engines without cancelAndHoldAtTime.
-          const level = Math.max(0.0001, envelope.value || volume);
-          envelope.cancelScheduledValues(at);
-          envelope.setValueAtTime(level, at);
-          envelope.exponentialRampToValueAtTime(0.0001, at + 0.14);
-        }
+        holdGain(envelope, at, volume);
+        envelope.exponentialRampToValueAtTime(0.0001, at + 0.14);
+        envelope.linearRampToValueAtTime(0, at + 0.15);
         osc.stop(at + 0.16);
       },
     };
@@ -149,21 +148,17 @@ export class Player {
     await this.ready();
     if (revision !== this.revision) return;
     return this.voice(midi, this.context.currentTime + 0.005, 20,
-      settings.volume / 100 * 0.22, settings.waveform, true);
+      outputLevel(settings), instrument(settings), true, settings.picking);
   }
   async audition(midis, settings) {
     const revision = this.revision;
     await this.ready();
     if (revision !== this.revision) return;
-    const start = this.context.currentTime + 0.02;
+    const start = this.context.currentTime + 0.02, wave = instrument(settings);
+    const spacing = settings.picking === "fingers" ? 0 : 0.025;
+    const volume = outputLevel(settings, midis.length);
     for (const [index, midi] of midis.entries())
-      this.voice(
-        midi,
-        start + index * 0.025,
-        0.65,
-        ((settings.volume / 100) * 0.22) / Math.sqrt(Math.max(1, midis.length)),
-        settings.waveform,
-      );
+      this.voice(midi, start + index * spacing, 0.65, volume, wave, false, settings.picking);
   }
   async play(project, options) {
     return this.playPlan(playbackPlan(project, options), project.settings);
@@ -184,6 +179,7 @@ export class Player {
     if (revision !== this.revision) return;
     if (!plan.events.length || !plan.duration) return;
     this.running = true;
+    const wave = instrument(s);
     const countIn = plan.countIn || 0;
     const countStart = this.context.currentTime + 0.07;
     this.origin = countStart + countIn;
@@ -224,14 +220,13 @@ export class Player {
         const e = plan.events[cursor],
           start = this.origin + cycle * plan.duration + e.start;
         if (start >= horizon) break;
-        if (start >= now) for (const note of e.notes)
-          this.voice(
-            note.midi,
-            start + note.offset,
-            Math.max(0.04, e.duration * 0.82 - note.offset),
-            ((s.volume / 100) * 0.22) / Math.sqrt(e.notes.length || 1),
-            s.waveform,
-          );
+        if (start >= now && e.notes.length) {
+          const volume = outputLevel(s, e.notes.length);
+          // Even the last string of a fast strum must end before a rest.
+          for (const note of e.notes)
+            this.voice(note.midi, start + note.offset, (e.duration - note.offset) * 0.82,
+              volume, wave, false, e.stroke ?? s.picking);
+        }
         if (++cursor === plan.events.length) {
           cursor = 0;
           cycle++;
@@ -247,7 +242,7 @@ export class Player {
           if (start >= now && (s.metronome || answer)) this.voice(
             beat % beatsPerBar === 0 ? 96 : 89,
             start,
-            0.035,
+            Math.min(0.035, turnDuration - beat * clickSeconds),
             (s.volume / 100) * 0.1,
             "sine",
           );
@@ -279,11 +274,14 @@ export class Player {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.running = false;
-    for (const { osc, gain } of this.voices) {
+    const now = this.context?.currentTime;
+    for (const { osc, gain, start } of this.voices) {
       try {
-        gain.gain.cancelScheduledValues(this.context.currentTime);
-        gain.gain.setValueAtTime(0, this.context.currentTime);
-        osc.stop();
+        if (start < now && gain.gain.value > 0) {
+          holdGain(gain.gain, now, gain.gain.value);
+          gain.gain.linearRampToValueAtTime(0, now + 0.008);
+          osc.stop(now + 0.008);
+        } else osc.stop();
       } catch {}
     }
     this.voices.clear();

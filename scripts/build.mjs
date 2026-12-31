@@ -9,6 +9,7 @@ const modules = [
   "generation-worker", "generator", "help", "interval-view", "layout", "learning",
   "model", "note-state", "practice-coach", "practice-options", "practice-ranges",
   "practice-view", "practice", "project-storage", "range-controls", "recall-round",
+  "midi", "timbre",
   "recall", "theory", "workspace",
 ];
 const files = [
