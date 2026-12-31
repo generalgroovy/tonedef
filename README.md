@@ -1,10 +1,12 @@
 # ToneDef
 
-Learn guitar and bass theory on an interactive fretboard. Generate practice patterns, hear intervals and edit melodies or chords.
+Learn guitar and bass theory on an interactive fretboard. Generate a pattern, find another way to play a difficult move and come back to it at the exact tempo you rated.
 
 [Open ToneDef](https://generalgroovy.github.io/tonedef/) · [Learn the code and rebuild it](LEARNING.md) · [Release verification](docs/DEPLOYMENT.md)
 
 **Try a short round.** In Learn, open **Challenge yourself**, choose **Find notes** and pick one string. Start the challenge. The question and controls appear immediately above the neck. **Show me** marks one playable position and moves keyboard focus to it. Play the answer, then choose **Next**. At the end, **Review missed** repeats just the questions you needed help with.
+
+**Try a practice loop.** In Practice, select a difficult step. Open **Passage & fingering** → **Just selected step** → **Suggest easier positions**. Preview any changes before applying them. Under **Check your progress & history**, start a self-check, rate the pass **Needs work**, then **Finish & save**. Open **Practice history** after a reload and choose **Review**.
 
 ToneDef is the main guitar project. Useful melody contours from Guitar Practice Generator and practice cards from GeneralGroovy are included here; those older apps remain references.
 
@@ -35,11 +37,15 @@ A guitarist can play the same pitch on different strings. ToneDef therefore keep
 
 **Practice** begins with **Practice goal** Choose a goal from first notes and pulse through scale sequences, triplets, sixteenth-note groups and seventh-chord changes. Each goal explains what to listen for and how to stretch it. Goal selection configures rules; **New pattern** makes the music. The main action stays above the optional **Shape next pattern** controls. Check **Random** only beside choices you want to vary. **Keep step** protects a selected note, chord or rest. Undo restores the previous pattern and settings.
 
-**Practise a passage:** open **Choose passage** and drag its endpoints or enter first/last step numbers. The middle grip moves the whole group; **Whole pattern** restores the full scope. This never deletes or edits saved music. **Play along** follows the guitar guide; **Listen → play** alternates the guide with your own turn over a click. **Repeat** continues that cycle. An optional one-bar count-in gives you time to prepare, once per start. The neck follows both turns, including chords. Escape stops everything.
+**Practise a passage** by opening **Passage & fingering**. Drag its endpoints or enter first and last step numbers. The middle grip moves the whole group. **Whole pattern** restores the full scope. **Play along** follows the guide. **Listen → play** alternates the guide with your own turn over a click. **Repeat** continues that cycle. An optional one-bar count-in runs once per start. Escape stops playback.
+
+**Suggest easier positions** looks for a lower movement score on the chosen passage, including moves from and to neighboring steps. It keeps pitches, spellings, strum order, locks and timing. It can change a string-crossing drill. The score estimates travel and stretch. Judge the suggested string and fret changes on your instrument. Undo restores the original passage.
 
 **Understand each move:** select a card or use the arrows below the neck. The step guide shows its pitches, position, duration, picking and spelled interval from the previous note. For chords it describes lowest-note movement and directs deeper analysis to Studio. **Hear** previews the selected step with its original picking direction.
 
-**Check your progress:** play the current passage on your instrument, then mark **Clean pass** or **Needs work**. Three consecutive clean passes offer an optional 5 bpm increase; slower and exact tempo controls remain available. Music or passage changes reset the session. A tempo change resets its streak. Results are self-reported and stay in this session; ToneDef does not listen to or grade your instrument. The timing explanation uses actual notes and rests in the passage.
+**Check your progress & history** lets you mark **Clean pass** or **Needs work** on your own instrument. Three consecutive clean passes offer an optional 5 bpm increase. Changing tempo resets the streak. After a passage or music change you can save the last rated version until you reload or discard it. **Finish & save** adds a note and a local snapshot. **Practice history** suggests passages whose last rating at that exact speed was **Needs work**. A clean pass at a slower tempo leaves the faster target available. ToneDef never listens to the instrument. Elapsed time includes breaks.
+
+**Order, rhythm & picking** includes eight rhythms with counting cues for uneven patterns. Try swing eighths, gallop, reverse gallop or 3 + 3 + 2. They apply when you generate. A previously saved pattern keeps its notes and timing. Opting into rhythm randomization now samples a larger list, so an older seed can produce a different choice.
 
 **Shape next pattern** groups order/rhythm/picking, per-string fret ranges, and pitch/reach/rests in separate disclosures. Active rules stay summarized; controls appear only for the pattern type and rhythm that use them. A group of two plays two sounding notes per chosen string, from low to high on a standard guitar, then cycles; the last group may be shorter. **Any** allows free string changes. Optional rests count toward pattern length but do not consume string-group slots. Grouping supports 1–16 notes per string. Chords play strings together; a saved incompatible grouping rule gets an explicit correction, with Undo.
 
@@ -95,6 +101,10 @@ The current project autosaves in this browser. Panel layout saves separately. Wh
 
 **Projects** holds up to 20 named copies. Export any copy directly. When full, explicitly delete a copy to free a slot. Deleting a saved copy requires confirmation and leaves the open project intact. If the library is damaged, it stays read-only. Download the original library data for recovery and export intact entries individually. That raw library download is not a single importable project. Closing Projects or choosing a newer file cancels a pending import.
 
+**Practice history** holds up to 100 explicitly saved self-checks in this browser’s IndexedDB. No entry is silently replaced. Export history for a record including your notes. Use **Project JSON** on a session for an editable backup of the entire pattern. The history archive itself cannot be imported. Delete a check or clear the displayed history with confirmation. Clearing site data removes local history.
+
+**Projects → Export MIDI** downloads a format-0 file containing one pass of the entire pattern, including rests, tempo, meter and strum timing. Separate string channels keep unisons distinct. Playback in other software depends on its instrument sounds. Count-ins, guide responses, repeat cycles, practice notes and editing settings stay out of the file.
+
 **Export JSON before clearing browser data or moving between sites/devices.** The public GitHub app and localhost have separate browser storage. Exported JSON is the editable backup. Text tab and Markdown practice cards are reference exports and cannot be imported as projects. Older ToneDef saves receive missing contour/range, sequence/rhythm and Practice defaults automatically; all new Practice randomization options start off. GeneralGroovy browser storage is not migrated.
 
 No account, server database, analytics or external fonts are required.
@@ -127,15 +137,15 @@ npm test
 npm run build
 ```
 
-The browser suite is `npm run test:browser` after building. It needs Playwright 1.57.0 and its Chromium browser. `TONEDEF_PLAYWRIGHT_PATH` can point to an isolated installation's `index.mjs`. See [the setup and debugging guide](LEARNING.md#build-test-and-debug). Pages waits for the application and browser jobs. Run `npm run verify:live` from a clean build of the deployed commit to compare the manifest and every listed file over HTTPS.
+Run `npm run test:browser` after building. It uses isolated Playwright 1.57.0 with Chromium. The [setup and debugging guide](LEARNING.md#build-test-and-debug) covers axe, Firefox and WebKit checks. Pages waits for application, layout and cross-browser checks. Run `npm run verify:live` from the clean deployed commit to compare the manifest and every listed file over HTTPS.
 
 The tests cover musical invariants, storage compatibility, locks, input recovery and the actual generation workflow. See the dated [release records](docs/DEPLOYMENT.md); software checks do not establish human listening, musical learning or physical touch-device acceptance.
 
 ## Scope and reference
 
-Supports 1–12 strings, octave-aware/re-entrant tuning, capo, up to 36 frets, 128 edited events and 64 generated events. Edited chords allow 12 notes; generated voicings allow six. JSON imports are limited to 500 KB. Twelve-tone equal temperament, A4 = 440 Hz; fret numbers are absolute physical frets. Fret-span limits are reach heuristics, not ergonomic guarantees. Microphone assessment, MIDI-file export and cloud sync are not implemented.
+ToneDef supports 1–12 strings, octave-aware and re-entrant tunings, capo, 36 frets, 128 edited events and 64 generated events. Edited chords allow 12 notes, generated voicings six. Each project JSON import is limited to 500 KB. Pitches use 12-tone equal temperament with A4 at 440 Hz. Fret numbers are absolute. Fingering suggestions do not assign individual fingers. Microphone assessment and cloud sync remain outside the current scope.
 
-- [Current learning, Practice and Studio contract](docs/EXERCISE-WORKSPACE.md)
+- [Current practice workflow and engineering examples](LEARNING.md) and [earlier workspace contract](docs/EXERCISE-WORKSPACE.md)
 - [Consolidation and contour behavior](docs/CONSOLIDATION.md)
 - [Expressive fretboard](docs/EXPRESSIVE-FRETBOARD.md) and [sound/playback](docs/GUITAR-PLAYBACK.md)
 - [Rebuild contract](docs/REBUILD.md) and [workspace behavior](docs/GUI-WORKSPACE.md)

@@ -1,5 +1,7 @@
 # Exercise workspace — ToneDef 1.9
 
+This page records an earlier release. For current passage controls, saved self-checks, fingering suggestions and rhythm choices, see the [user guide](../README.md#start-here) and [implementation guide](../LEARNING.md).
+
 ## Clarity refinements in 1.9
 
 Learn places topics first and shows one relevant collection chooser. Notes/Steps

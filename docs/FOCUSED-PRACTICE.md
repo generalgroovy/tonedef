@@ -1,5 +1,7 @@
 # ToneDef 1.12 — focused practice
 
+This page records an earlier release. For current passage controls, saved self-checks, fingering suggestions and rhythm choices, see the [user guide](../README.md#start-here) and [implementation guide](../LEARNING.md).
+
 Current supplement to [REBUILD](REBUILD.md), [Visual practice](VISUAL-PRACTICE.md) and [Learning path](LEARNING-PATH.md). Preserve all earlier instrument, theory, gesture, generation, lock, layout and import/export contracts. No runtime dependency, account, project field or storage migration is added.
 
 ## Experience

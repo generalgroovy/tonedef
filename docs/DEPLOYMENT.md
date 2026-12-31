@@ -1,5 +1,27 @@
 # Deployment and rollback
 
+## 1.15.0 · return to a passage
+
+[Open ToneDef](https://generalgroovy.github.io/tonedef/) · [Hosted build](https://generalgroovy.github.io/tonedef/build.json) · [Candidate checks](https://github.com/generalgroovy/tonedef/actions/runs/52928684779) · [Main releases](https://github.com/generalgroovy/tonedef/actions/workflows/pages.yml?query=branch%3Amain) · [Rebuild guide](../LEARNING.md)
+
+The [candidate at 698f183](https://github.com/generalgroovy/tonedef/commit/698f18343f9062739f53696240e9d0c2f10751f3) passed all three verification jobs. Candidate branches skip deployment. The runtime has **38 files** with SHA-256 `b13f7a66b19a827869ff02b367562c832b122389155daa02567595cbd38a3c50`. The following documentation commit changes the source revision recorded in the manifest.
+
+| Check | 1.14.0 at 809acf6 | 1.15.0 candidate |
+| --- | --- | --- |
+| Node tests | 135 | 161 passed |
+| Chromium checks | 24 | 27 passed, including 320–2560 px layouts, history recovery and offline audio |
+| Practice workflow on other engines | No release gate | Firefox 144.0.2 and WebKit 26.0 passed |
+| Rated passage after reload | Lost | 80 bpm retry retained after 75 bpm clean, resolved by 80 bpm clean |
+| Rhythm choices and file exchange | 4 rhythms, JSON, tab and Markdown | 8 rhythms and format-0 MIDI in addition to earlier exports |
+| C3 across strings 5 → 6 → 5 | Manual editing | Middle note moved to string 5, estimated movement 32 → 0, Undo kept the passage |
+| Picked, fingerstyle and bass fourth/fundamental amplitude at MIDI 52 | 0.081 for each in the local comparison | 0.33, 0.14 and 0.12 in the Chromium check |
+
+The [practice flow](../scripts/practice-workflow-checks.mjs) verifies saved spelling, cancellation, Undo, passage and tempo recovery, safe display of typed notes, generation, downloads and deletion. The Chromium job also checks five surfaces with axe. Local checks covered those surfaces at 320, 390 and 1280 pixels. [Storage tests](../scripts/history-checks.mjs) simulate an aborted transaction and a competing tab. A separate local capacity test added 100 concurrent saves to one existing record. Exactly one save was rejected, 100 unique records remained and the first survived.
+
+[Signal probes](../scripts/sound-checks.mjs) at 48 kHz measured at most 0.15 cents of pitch error over four probes, including a slide. A twelve-string unison peaked at 0.46 of full scale. These checks cover selected synthesized signals. Physical input, assistive technology, listening quality, ergonomics and learning outcomes require human trials.
+
+To reproduce the release, use the [build instructions](../LEARNING.md#build-test-and-debug), check the main workflow and run `npm run verify:live` from its clean build. In a disposable browser profile, save a retry, reload, review, undo a fingering change and export MIDI. Revert by creating a normal revert commit, rerunning the same checks and comparing the resulting hosted bytes. Export history before switching versions. The earlier app cannot display these session records.
+
 ## 1.14.0 · practice, retuning and recovery
 
 [Open ToneDef](https://generalgroovy.github.io/tonedef/) · [Public build manifest](https://generalgroovy.github.io/tonedef/build.json) · [Main publication history](https://github.com/generalgroovy/tonedef/actions/workflows/pages.yml?query=branch%3Amain) · [Implementation guide](../LEARNING.md)
@@ -200,7 +222,7 @@ These are dated release results. Later documentation commits may be newer than t
 2. Run `npm ci`, `npm run check`, `npm test` and `npm run build` using Node 22 or newer (CI uses Node 24).
 3. Run the browser regression against the build, using isolated Playwright/Chromium tooling. Exercise any changed controls and review screenshots.
 4. Review the diff and promote through a normal fast-forward or merge to `main`. Publishing requires authorization; tests alone do not authorize a push.
-5. Inspect both GitHub workflows. `.github/workflows/pages.yml` verifies and deploys `dist/` only for `main`; `.github/workflows/layout.yml` separately checks the browser interface. A successful build is not proof of a completed deployment.
+5. Inspect the application, Chromium and portability jobs and the main-only Pages deployment. The [release workflow](../.github/workflows/pages.yml) calls the [browser workflow](../.github/workflows/layout.yml). A green candidate confirms the build and tests. Verify the public release independently.
 6. Fetch the public `build.json`; match its source revision, version and content hash to the intended build. Compare runtime files and exercise the public app.
 7. Record the verified revision, workflow links and evidence. Distinguish failed, pending, local and live checks.
 
@@ -208,7 +230,7 @@ This repository already exists and Pages uses GitHub Actions. Routine releases d
 
 ## Build identity and local preview
 
-`npm run build` copies `index.html`, the three stylesheets, `favicon.svg` and JavaScript modules from `src/`, then writes `.nojekyll` and `build.json`. The manifest records the package version, repository HEAD and a SHA-256 over sorted runtime paths, a NUL separator and each file's bytes. A dirty working tree can still carry its existing HEAD in the manifest: inspect the Git diff before treating it as an exact commit build.
+The build copies an explicit list of HTML, CSS, favicon and JavaScript files, then writes `.nojekyll` and `build.json`. The manifest records the package version, source revision and SHA-256 over sorted runtime paths, a NUL separator and each file's bytes. A dirty runtime, package or build script yields `local-uncommitted`. Documentation changes can advance the revision while preserving the runtime hash.
 
 Serve the built output with `npm run preview` at `http://127.0.0.1:4173/tonedef/`. Preserve LF line endings when comparing Windows and CI builds. Rebuild from committed bytes if hashes differ. Localhost, GitHub Pages and other hosted origins have separate browser saves; use project JSON for transfers.
 

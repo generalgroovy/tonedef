@@ -25,11 +25,13 @@ Spelling adds information that MIDI alone cannot supply. Interval quality depend
 | Read | Responsibility | Inspect first |
 | --- | --- | --- |
 | 1 | Pitch, spelling, chord recognition and intervals | [theory.js](src/theory.js), [interval-view.js](src/interval-view.js), [analysis-context.js](src/analysis-context.js) |
-| 2 | Project schema, presets, validation, retuning, history and tab | [model.js](src/model.js), [project-storage.js](src/project-storage.js) |
+| 2 | Project schema, presets, validation, retuning, history and file exchange | [model.js](src/model.js), [project-storage.js](src/project-storage.js), [projects.js](src/projects.js), [ui.js](src/ui.js) |
 | 3 | Exercises, seeded search and background generation | [exercises.js](src/exercises.js), [generator.js](src/generator.js), [practice-options.js](src/practice-options.js), [generation-worker.js](src/generation-worker.js) |
-| 4 | Convert events to time, synthesize notes, interpret physical gestures | [audio.js](src/audio.js), [expression.js](src/expression.js) |
+| 4 | Plan attacks, synthesize or export them and handle gestures | [audio.js](src/audio.js), [timbre.js](src/timbre.js), [midi.js](src/midi.js), [expression.js](src/expression.js) |
 | 5 | Lessons, exercises and answer scoring | [learning.js](src/learning.js), [recall-round.js](src/recall-round.js), [recall.js](src/recall.js) |
 | 6 | Practice controls, playback scope, self-assessment and Markdown export | [practice-view.js](src/practice-view.js), [focused-practice.js](src/focused-practice.js), [practice-coach.js](src/practice-coach.js), [practice.js](src/practice.js) |
+| 6a | Score positions and preview changes | [fingering.js](src/fingering.js), [fingering-view.js](src/fingering-view.js) |
+| 6b | Snapshot, validate, persist and review self-checks | [practice-journal.js](src/practice-journal.js), [practice-history.js](src/practice-history.js) |
 | 7 | Ranges, positions, panel geometry and help | [practice-ranges.js](src/practice-ranges.js), [range-controls.js](src/range-controls.js), [note-state.js](src/note-state.js), [layout.js](src/layout.js), [help.js](src/help.js) |
 | 8 | Browser entry, event delegation, view mounting and focus | [index.html](index.html), [app.js](src/app.js), [workspace.js](src/workspace.js) |
 
@@ -45,15 +47,17 @@ index.html → app.js → restore → History → render → mountWorkspace
                   snapshot → worker → candidate ────┘
                   passage  → playbackPlan → audio clock → highlights
                   attack   → recall round → feedback and review
+                  ratings  → last rated snapshot → explicit save → IndexedDB
+                  review   → validated project and passage → commit
 ```
 
 1. On startup the storage adapter tries the current v2 save, then a last-good copy if the current data is damaged. A first visit opens First steps. Import migrates older data before validation. Invalid input cannot enter history.
 2. A project holds settings, randomization flags, practice rules, ordered events and the selected event ID. A committed edit validates and snapshots the previous project. Undo retains up to 80 edits. After a new edit the redo stack is empty.
 3. `render()` captures focus, pan and disclosure state, rebuilds markup, mounts the selected workspace and restores the view. Delegated handlers survive element replacement. Frequent playback updates change the current board and guide without adding history entries.
-4. Passage bounds, count-in, response mode, challenge answers and the self-check streak are session state. Workspace preferences persist separately. A named copy is a snapshot. Editing the open project leaves that copy unchanged.
+4. Passage bounds, count-in, response mode, challenge answers and the active streak live in memory. A weak map associates passage bounds with Undo and Redo snapshots, so reviewing a saved passage is reversible. Workspace preferences persist separately. Named copies and finished self-checks each keep independent project snapshots.
 5. Saving compares the last observed storage value with the current one. A detected competing write leaves the local edit in memory with export and retry available. This check is best effort. Web Storage offers no atomic cross-tab transaction. A successful current save may rotate the previous valid value into backup. A corrupt library stays read-only.
 
-## Trace four workflows
+## Trace the workflows
 
 ### Generate a playable pattern
 
@@ -67,17 +71,42 @@ Suppose two strings move from MIDI 38 and 43 to 40 and 45. The original notes ar
 
 `refinger` considers all feasible strings for each pitch. A bit mask records used strings. Each bit added assigns one note, so the mask also identifies the next row. Memoization bounds the search at 4,096 states for 12 strings. The cost prioritizes total fret movement and then counts changed strings. Locked positions are protected. The cost cannot infer a player's hand size, fingering technique or comfort.
 
+### Reduce movement across a passage
+
+Play C3 on string 5 fret 3, then string 6 fret 8, then string 5 fret 3 again. Select only the middle step. Its neighbors still count, so moving it to string 5 fret 3 reduces the score from 32 to 0. Pitch, spelling and duration survive. Locking it prevents the change.
+
+The [solver](src/fingering.js) enumerates legal positions by MIDI value. It preserves physical strum order and tries each combination of strings once per distinct shape. Six voices over twelve strings have at most 924 ordered assignments. Original positions remain available. A rest leaves the hand state intact. An open string updates the string center and carries forward the last fretted center.
+
+```text
+D(step, center) = min over previous centers and shapes ending here
+                 [D(previous step, previous center) + travel + shape cost]
+```
+
+Doubled fret and string centers retain half positions. Travel costs two points per string or fret and four per fret beyond the first three. Stretch costs four per fret of span, gaps two per skipped string. Break ties by fewer changes and backtrack only for a strict improvement. This extends the [weighted movement approach](https://www.jstage.jst.go.jp/article/ieejeiss/124/7/124_7_1396/_article/-char/en) to chords. The weights are heuristics. Finger assignments and hand anatomy remain outside this model.
+
 ### Match by ear or review a passage
 
 In Learn, choose one string and **Match by ear**. `recallTargets` collects scale pitch classes reachable on the enabled, visible neck, including the capo position. A correct pitch class on the wrong string counts as a miss. In Practice, **Recall melody** slices the chosen inclusive passage, drops silent events and keeps the original step numbers. An octave substitution fails here.
 
 Each question can be solved once. A failed attempt or **Show me** marks it for review. Review starts a fresh round over the missed questions. Repeated melody notes remain separate. Only an attack counts, so slide and bend updates cannot submit a stream of guesses. Ending a round clears that in-memory state without saving.
 
+### Save and revisit a self-check
+
+**Needs work at 80 → Clean at 75 → Finish & save** leaves a target at 80. The coach snapshots the entire project at the last rating. A change of passage preserves that draft until discard, a new start or page exit. Finishing writes one session with an ordered attempt log, first tempo, range, last rating time, elapsed seconds and optional note. The project schema and seed stay unchanged.
+
+[IndexedDB](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API/Using_IndexedDB) serializes the capacity check and insert in one write transaction. Wait for [transaction completion](https://developer.mozilla.org/en-US/docs/Web/API/IDBTransaction/complete_event) before discarding the draft. A failed write keeps export and retry available. Clear deletes only displayed numeric keys. The 100-entry cap bounds the number of snapshots loaded together. Large libraries would benefit from separate summary records and paged reads.
+
+For review, traverse by rating time, newest first. The musical key includes tuning, capo, tonality, meter, physical positions, slot lengths and effective strokes. An alternate stroke uses the original pattern index. Random IDs, names and display changes do not affect a match. Keep the last rating per music and tempo. A newer clean pass at 80 retires the retry. Reopening selects the first step of the stored passage and loads it through the ordinary commit path.
+
+This builds on the explicit practice log in [Soundslice](https://www.soundslice.com/help/en/player/notebook/283/practice-tracking/). Recommendations follow the player's ratings. [A study of piano motor learning](https://pubmed.ncbi.nlm.nih.gov/28800631/) illustrates why a generic spacing schedule needs testing before making claims about an instrument.
+
 ### Listen and respond
 
 `playbackPlan` converts ticks using `60 / tempo / 96`, preserving original event indices for alternate strokes. **Listen → play** appends a second turn with silent guide notes and a click. Each turn starts its own pulse, even for an off-beat passage. A 6/8 count-in has two dotted-quarter pulses. A 7/8 count-in has seven eighth-note pulses.
 
-The JavaScript timer wakes about every 20 ms to queue up to 120 ms of audio against `AudioContext.currentTime`. Integer beat indices prevent extra clicks from accumulated rounding. After a stall, expired attacks are dropped. Stop invalidates pending audio initialization and releases voices. A shared periodic wave supplies the guitar timbre. Each voice has its own gain and filter. This is a synthesized guide.
+The JavaScript timer wakes about every 20 ms to queue up to 120 ms of audio against `AudioContext.currentTime`. Integer beat indices prevent extra clicks from accumulated rounding. After a stall, expired attacks are dropped. Stop invalidates pending audio initialization and releases voices. Plucked voices share four possible wavetables per context. Every attack owns its filter and gain. See [the synthesis and MIDI guide](docs/GUITAR-PLAYBACK.md).
+
+The same attack plan feeds format-0 [MIDI export](src/midi.js). Multiply written ticks by 20 and round only individual strum offsets. Convert absolute boundaries to delta times when emitting bytes. Separate string channels let two notes of the same pitch stop independently. A swing pair of 64 and 32 ticks becomes 1,280 and 640 ticks at 1,920 ticks per quarter.
 
 ## Build, test and debug
 
@@ -99,16 +128,19 @@ For isolated browser tooling on Windows, stop the preview first if needed.
 
 ```powershell
 $tools = Join-Path $env:TEMP 'tonedef-browser'
-npm.cmd install --prefix $tools --no-audit --no-fund --package-lock=false playwright@1.57.0
-& "$tools\node_modules\.bin\playwright.cmd" install chromium
+npm.cmd install --prefix $tools --no-audit --no-fund --package-lock=false playwright@1.57.0 axe-core@4.11.4
+& "$tools\node_modules\.bin\playwright.cmd" install chromium firefox webkit
 $env:TONEDEF_PLAYWRIGHT_PATH = "$tools\node_modules\playwright\index.mjs"
+$env:TONEDEF_AXE_PATH = "$tools\node_modules\axe-core\axe.min.js"
 npm.cmd run test:browser
 ```
+
+For the Firefox and WebKit workflow, serve the build with `npm run preview` and run `node scripts/check-portability.mjs` in a second shell using the same tooling paths. CI runs this in a separate Ubuntu job.
 
 - Start with `node --test tests/recall-round.test.mjs` to debug scoring. On a constrained computer use `node --test --test-concurrency=1 tests/*.test.mjs`.
 - Set breakpoints in `commit`, the worker message handler and `Player.playPlan`. Inspect the event ID, absolute fret, MIDI value and scheduled start separately.
 - [Browser checks](scripts/check-layout.mjs) serve the built app and a historical comparison using a local ephemeral port. Screenshots and measurements land in `test-results/compact-ui/`. A shallow clone may lack the comparison commit.
-- Add new public modules to [the build allowlist](scripts/build.mjs). Unexpected files in `dist/` stop the build. Move them aside and rerun. [Pages](.github/workflows/pages.yml) publishes only main after both jobs pass. On the deployed commit rebuild and run `npm run verify:live` for the HTTPS byte comparison.
+- Add new public modules to [the build allowlist](scripts/build.mjs). Unexpected files in `dist/` stop the build. Move them aside and rerun. [Pages](.github/workflows/pages.yml) publishes only main after application, Chromium and portability checks pass. On the deployed commit rebuild and run `npm run verify:live` for the HTTPS byte comparison.
 
 ## Rebuild milestones and exercises
 
@@ -120,6 +152,11 @@ npm.cmd run test:browser
 | 4 | Add guide playback, then the response pass | Simulate the clock in [these tests](tests/audio-clock.test.mjs). All eight meters count exactly one bar at every integer tempo from 30 to 240. |
 | 5 | Add string challenges, then review only missed steps | Match one pitch in the wrong register. Check that note recall accepts it and melody recall rejects it. A hint puts exactly that question in review. |
 | 6 | Add persistence, error recovery and the responsive workspace | Reject a delayed import after closing Projects. Simulate a full store. Export the unsaved work, restore write access and retry. Compare the JSON using [storage checks](scripts/storage-checks.mjs). |
+| 7 | Implement a passage optimizer | Reproduce 32 → 0 above. Compare short paths to brute force with [fingering tests](tests/fingering.test.mjs). |
+| 8 | Keep self-checks separate from project storage | Rate 80 and 75, reload and verify that only 80 needs review. Abort a successful insert before commit. See [history checks](scripts/history-checks.mjs). |
+| 9 | Render and export one pattern | Check pitch after a slide, silence after Stop and two open-string unisons on separate MIDI channels. Inspect [signal checks](scripts/sound-checks.mjs) and [file tests](tests/midi.test.mjs). |
+
+To add a rhythm, update the schema choice list and `RHYTHM_PATTERNS`. Add the counting cue and cycle in ticks. Verify even spacing, locked slots, rests and seeded choices with [rhythm tests](tests/rhythm.test.mjs). Preserve existing IDs because saved projects refer to them.
 
 To add a scale, pair semitone offsets with diatonic degrees in `SCALE_DEFS`, preserve existing preset order and test all 12 tonics. To add a setting, update `SCHEMA`, default and migration behavior, its UI and validation tests. For new UI-only feedback prefer session state. For a new instrument with continuous pitch, replace the discrete position model before reusing its fret search.
 
