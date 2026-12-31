@@ -8,6 +8,9 @@ import {navigationChecks} from './navigation-checks.mjs';
 import {recallChecks} from './recall-checks.mjs';
 import {storageChecks} from './storage-checks.mjs';
 import {workflowChecks} from './workflow-checks.mjs';
+import {practiceWorkflowChecks} from './practice-workflow-checks.mjs';
+import {historyChecks} from './history-checks.mjs';
+import {soundChecks} from './sound-checks.mjs';
 import { createServer } from 'node:http';
 import { mkdir, readFile, writeFile, mkdtemp, rm } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
@@ -726,8 +729,9 @@ try {
     console.log(`PASS ${label}: ${after.pageHeight}px, fretboard ${after.board.width}x${after.board.height}px`);
     await context.close();
   }
-  for (const check of [recallChecks, storageChecks, workflowChecks]) {
-    report.interactions.push({viewport: '390x844-' + check.name, checks: await check(browser, origin)});
+  for (const check of [recallChecks, storageChecks, workflowChecks, practiceWorkflowChecks, historyChecks, soundChecks]) {
+    report.interactions.push({viewport: check === soundChecks ? 'offline-audio' : '390x844-' + check.name,
+      checks: await check(browser, origin, { output })});
     console.log('PASS ' + check.name);
   }
   console.log('VISUAL_WORKSPACE_REPORT='+JSON.stringify(report));

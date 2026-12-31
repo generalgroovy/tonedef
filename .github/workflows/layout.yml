@@ -21,11 +21,12 @@ jobs:
       - run: npm ci && npm run build
       - name: Install isolated browser test tooling
         run: |
-          npm install --prefix "$RUNNER_TEMP/tonedef-browser" --no-audit --no-fund --package-lock=false playwright@1.57.0
+          npm install --prefix "$RUNNER_TEMP/tonedef-browser" --no-audit --no-fund --package-lock=false playwright@1.57.0 axe-core@4.11.4
           "$RUNNER_TEMP/tonedef-browser/node_modules/.bin/playwright" install --with-deps chromium
       - name: Check real built app on desktop and touch viewports
         env:
           TONEDEF_PLAYWRIGHT_PATH: ${{ runner.temp }}/tonedef-browser/node_modules/playwright/index.mjs
+          TONEDEF_AXE_PATH: ${{ runner.temp }}/tonedef-browser/node_modules/axe-core/axe.min.js
         run: npm run test:browser
       - name: Keep screenshots and measurements
         if: always()
@@ -35,3 +36,23 @@ jobs:
           path: test-results/compact-ui
           if-no-files-found: ignore
           retention-days: 14
+  portability:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci && npm run build
+      - name: Install isolated Firefox and WebKit
+        run: |
+          npm install --prefix "$RUNNER_TEMP/tonedef-browser" --no-audit --no-fund --package-lock=false playwright@1.57.0
+          "$RUNNER_TEMP/tonedef-browser/node_modules/.bin/playwright" install --with-deps firefox webkit
+      - name: Verify practice workflows on both engines
+        env:
+          TONEDEF_PLAYWRIGHT_PATH: ${{ runner.temp }}/tonedef-browser/node_modules/playwright/index.mjs
+        run: |
+          node scripts/serve.mjs dist &
+          curl --retry-connrefused --retry 5 --silent --fail http://127.0.0.1:4173/tonedef/build.json
+          node scripts/check-portability.mjs
