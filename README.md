@@ -6,6 +6,8 @@ Explore guitar and bass on an interactive fretboard. Hear a note, see where to p
 
 **Start with one note.** On the Notes lesson choose **Find C on the neck**. ToneDef plays it and takes you to the highlighted string and fret. Tap it yourself or use the arrow keys and hold Enter. For bigger notes and instructions, use **More → Larger text & frets** in Learn or Practice.
 
+**Play it on your instrument.** Choose **Try on your instrument** after finding a note, or **More → Check a note**. Play one string at a time. **Hear note** works by ear. **Use microphone** is optional. The meter and words show whether the pitch is low, high or a match. Try **Open strings** to check tuning.
+
 **Try a short round.** In Learn, open **Challenge yourself**, choose **Find notes** and pick one string. Start the challenge. **Show me** points out one answer. Tap it, then choose **Next**. At the end, **Review missed** tries those questions again. Choose **Save missed** to keep them for later.
 
 **Play a short passage.** In Practice select a difficult step. Open **Passage & fingering → Just selected step → Show fingers & easier positions**. Read the diagram, try it and compare any alternative. Under **Check your progress & history**, start a self-check, rate the pass **Needs work**, then **Finish & save**. Open **Practice history** after a reload and choose **Review**.
@@ -43,15 +45,21 @@ A guitarist can play the same pitch on different strings. ToneDef therefore keep
 
 **Practise a passage** by opening **Passage & fingering**. Drag its endpoints or enter first and last step numbers. The middle grip moves the whole group. **Whole pattern** restores the full scope. **Play along** follows the guide. **Listen → play** alternates the guide with your own turn over a click. **Repeat** continues that cycle. An optional one-bar count-in runs once per start. Escape stops playback.
 
+Under **Passage & fingering**, **Check one note at a time** starts at the selected step when it is in range. Use the arrows or turn on **Move on when I match**. Rest between repeated notes. Chords become one target per string. A steady pitch within about 15 cents counts as a match. This checks pitch only. The same note on a different string sounds at the same frequency.
+
 **Show fingers & easier positions** numbers the fretting fingers from 1 (index) to 4 (little finger). A barre uses one finger across several strings. The diagram mirrors a left-handed neck. Use **Reach & barres** for a shorter reach or separate fingers. These suggestions estimate what fits. Choose a comfortable shape and skip one that feels awkward.
 
-A suggested position keeps pitch, spelling, strum order, locks and timing. It can change a string-crossing drill. Compare **Current** with **Suggested** before applying. Undo restores the original.
+To personalize the guide, enter your **Scale length** in millimetres. Choose a shape you already play easily and use its fret spacing as your limit, or enter a reach directly. **Remember for guitar** and **Remember for bass** store separate settings in this browser. You can reset either one.
+
+Compare **Current** with **Suggested** for a passage or **Try another position** for one step. Read why a step stays where it is. An alternative may suit your fingers even when it takes more movement. Changing strings can change a string-crossing drill. The preview keeps pitch, spelling, strum order, locks and timing. Apply when ready. Undo restores the original.
 
 **Sheet music & rhythm** opens by the pattern in Practice and Studio. Choose a step on the staff to change its length, split it into two or three equal parts, or add a rest of the same length after it. Use Left and Right, then Enter, to select by keyboard. A split keeps the total duration. Adding a rest extends it. Adding one step reverses later alternate strokes. Kept steps stay protected.
 
+**Tab** lines up your string and fret numbers with the staff. Read string 1 at the top. Use the fret numbers on the neck, even with a capo. Parentheses mean keep holding. **Print / PDF** offers the whole pattern, passage or one step, with or without tab. Choose Save as PDF in the browser print window when available.
+
 **Understand each move:** select a card or use the arrows below the neck. The step guide shows its pitches, position, duration, picking and spelled interval from the previous note. For chords it describes lowest-note movement and directs deeper analysis to Studio. **Hear** previews the selected step with its original picking direction.
 
-**Check your progress & history** lets you mark **Clean pass** or **Needs work** on your own instrument. Three consecutive clean passes offer an optional 5 bpm increase. Changing tempo resets the streak. After a passage or music change you can save the last rated version until you reload or discard it. **Finish & save** adds a note and a local snapshot. **Practice history** suggests passages whose last rating at that exact speed was **Needs work**. A clean pass at a slower tempo leaves the faster target available. ToneDef never listens to the instrument. Elapsed time includes breaks.
+**Check your progress & history** lets you mark **Clean pass** or **Needs work** on your own instrument. Three consecutive clean passes offer an optional 5 bpm increase. Changing tempo resets the streak. After a passage or music change you can save the last rated version until you reload or discard it. **Finish & save** adds a note and a local snapshot. **Practice history** suggests passages whose last rating at that exact speed was **Needs work**. A clean pass at a slower tempo leaves the faster target available. Self-checks use only your ratings. Elapsed time includes breaks.
 
 **Order, rhythm & picking** includes eight rhythms with counting cues for uneven patterns. Try swing eighths, gallop, reverse gallop or 3 + 3 + 2. They apply when you generate. A previously saved pattern keeps its notes and timing. Opting into rhythm randomization now samples a larger list, so an older seed can produce a different choice.
 
@@ -61,9 +69,11 @@ A suggested position keeps pitch, spelling, strum order, locks and timing. It ca
 
 **Challenge yourself** offers four exercises. Find notes, find intervals from home, or **Match by ear** on one string or all enabled strings. These three exercises accept any octave on the chosen strings. Ear matching starts with hints hidden. **Recall melody** follows the exact pitches of your single-note pattern, or just the chosen passage in Practice. Rests are skipped and repeated notes remain separate steps.
 
-An incorrect note, playing on the wrong string or choosing **Show me** adds that question to the review list. **Hear target** can be replayed freely. A review has its own first-try count. Open **Saved questions** to revisit a set. It keeps the original key, string choice and melody steps. After a review, choose whether to remove answers you got right on the first try. A round leaves the project and Undo history untouched. ToneDef checks answers on the screen. It does not listen to your instrument.
+An incorrect note, playing on the wrong string or choosing **Show me** adds that question to the review list. **Hear target** can be replayed freely. A review has its own first-try count. Open **Saved questions** to revisit a set. It keeps the original key, string choice and melody steps. After a review, choose whether to remove answers you got right on the first try. A round leaves the project and Undo history untouched. Challenges check only the answers you play on the screen.
 
 String **1** is the top string on the displayed neck (high E on a standard guitar); **6** is low E. The low-to-high practice row therefore reads **6 → 1**. This display correction leaves physical IDs, tuning, saved notes and fret ranges unchanged.
+
+**Play or scroll.** In Learn and Practice, hold up to four notes on different strings on a touch screen. Slide along a string or move up and down to bend. Prefer to scroll over the frets? Turn on **More → Swipe to scroll**. Tap notes to play them. The browser remembers this choice.
 
 The simple fretboard always auditions without changing music, even if Studio's Hear clicks preference is off. Master volume still applies; **Turn sound on** appears when it is zero. Scale previews stop on Escape, navigation, changing the key, or starting another sound. **Studio** provides the full editor and analysis; **Arrange** restores your saved movable panels. **Instrument** beside the neck or **More → Instrument setup** opens configuration. **More → Projects** saves, imports and exports projects; **Backup** downloads editable JSON.
 
@@ -109,13 +119,15 @@ The current project autosaves in this browser. Panel layout saves separately. Wh
 
 **Projects** holds up to 20 named copies. Export any copy directly. When full, explicitly delete a copy to free a slot. Deleting a saved copy requires confirmation and leaves the open project intact. If the library is damaged, it stays read-only. Download the original library data for recovery and export intact entries individually. That raw library download is not a single importable project. Closing Projects or choosing a newer file cancels a pending import.
 
-**Practice history** and **Saved questions** each hold up to 100 explicitly saved entries in this browser. Each has its own export and restore controls. Choose the matching JSON file, review how many entries are new, then choose **Add new entries**. Existing entries stay intact. Damaged files or too many additions stop the whole restore. The history file includes your notes and projects, so keep it private. Files exported by 1.15 still work. Limits are 64 MB for history and 2 MB for questions.
+**Practice history** and **Saved questions** each hold up to 100 explicitly saved entries in this browser. When there are more than five entries, search the list or browse five at a time. Export and Clear all cover the whole library, even when a search is active. Each library has its own restore controls. Choose the matching JSON file, review how many entries are new, then choose **Add new entries**. Existing entries stay intact. Damaged files or too many additions stop the whole restore. The history file includes your notes and projects, so keep it private. Files exported by 1.15 still work. Limits are 64 MB for history and 2 MB for questions.
 
 For one editable pattern, choose **Project JSON** on a session. Clearing site data removes all local history and saved sets.
 
 **Projects → Export MIDI** downloads a format-0 file containing one pass of the entire pattern, including rests, tempo, meter and strum timing. Separate string channels keep unisons distinct. Playback in other software depends on its instrument sounds. Count-ins, guide responses, repeat cycles, practice notes and editing settings stay out of the file.
 
 **Export JSON before clearing browser data or moving between sites/devices.** The public GitHub app and localhost have separate browser storage. Exported JSON is the editable backup. Text tab and Markdown practice cards are reference exports and cannot be imported as projects. Older ToneDef saves receive missing contour/range, sequence/rhythm and Practice defaults automatically; all new Practice randomization options start off. GeneralGroovy browser storage is not migrated.
+
+**Microphone privacy.** Only **Use microphone** asks for input, on HTTPS or localhost. The browser analyzes one note at a time on this device. ToneDef sends no audio, saves no recordings and keeps no pitch history. **Hear note**, closing the dialog, leaving the page or reaching three minutes stops listening. You can deny permission and still play by ear.
 
 No account, server database, analytics or external fonts are required.
 
@@ -153,7 +165,7 @@ The tests cover musical invariants, storage compatibility, locks, input recovery
 
 ## Scope and reference
 
-ToneDef supports 1–12 strings, octave-aware and re-entrant tunings, capo, 36 frets, 128 edited events and 64 generated events. Edited chords allow 12 notes, generated voicings six. Each project JSON import is limited to 500 KB. Pitches use 12-tone equal temperament with A4 at 440 Hz. Fret numbers are absolute. The finger guide estimates reach. The staff shows one rhythm at a time, including chord tones. It does not import or export scores. Microphone assessment and cloud sync remain outside the current scope.
+ToneDef supports 1–12 strings, octave-aware and re-entrant tunings, capo, 36 frets, 128 edited events and 64 generated events. Edited chords allow 12 notes, generated voicings six. Each project JSON import is limited to 500 KB. Pitches use 12-tone equal temperament with A4 at 440 Hz. Fret numbers are absolute. The finger guide estimates reach. The staff shows one rhythm at a time, including chord tones. Printing makes a reading copy. Editable score interchange, chord recognition from a microphone, automatic rhythm grading and cloud sync remain outside the current scope. Background noise, overlapping notes and overtones can affect pitch readings.
 
 - [Current practice workflow and engineering examples](LEARNING.md) and [earlier workspace contract](docs/EXERCISE-WORKSPACE.md)
 - [Consolidation and contour behavior](docs/CONSOLIDATION.md)

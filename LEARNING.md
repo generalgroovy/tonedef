@@ -28,12 +28,13 @@ Spelling adds information that MIDI alone cannot supply. Interval quality depend
 | 2 | Project schema, presets, validation, retuning, history and file exchange | [model.js](src/model.js), [project-storage.js](src/project-storage.js), [projects.js](src/projects.js), [ui.js](src/ui.js) |
 | 3 | Exercises, seeded search and background generation | [exercises.js](src/exercises.js), [generator.js](src/generator.js), [practice-options.js](src/practice-options.js), [generation.js](src/generation.js), [generation-worker.js](src/generation-worker.js) |
 | 4 | Plan attacks, synthesize or export them and handle gestures | [audio.js](src/audio.js), [timbre.js](src/timbre.js), [midi.js](src/midi.js), [expression.js](src/expression.js) |
+| 4a | Check one physical note on request | [check-note.js](src/check-note.js), [note-input.js](src/note-input.js), [pitch.js](src/pitch.js) |
 | 5 | Lessons, exercises and answer scoring | [learning.js](src/learning.js), [recall-round.js](src/recall-round.js), [recall.js](src/recall.js) |
 | 6 | Practice controls, playback scope, self-assessment and Markdown export | [practice-view.js](src/practice-view.js), [focused-practice.js](src/focused-practice.js), [practice-coach.js](src/practice-coach.js), [practice.js](src/practice.js) |
-| 6a | Choose positions, assign fingers and compare changes | [fingering.js](src/fingering.js), [hand.js](src/hand.js), [fingering-view.js](src/fingering-view.js) |
+| 6a | Choose positions, assign fingers and compare changes | [fingering.js](src/fingering.js), [hand.js](src/hand.js), [hand-profile.js](src/hand-profile.js), [fingering-view.js](src/fingering-view.js) |
 | 6b | Snapshot and review self-checks | [practice-journal.js](src/practice-journal.js), [practice-history.js](src/practice-history.js) |
 | 6c | Persist, preview and restore two independent archives | [journal-store.js](src/journal-store.js), [review-sets.js](src/review-sets.js), [archive-view.js](src/archive-view.js) |
-| 6d | Derive, draw and edit the score | [score.js](src/score.js), [staff.js](src/staff.js), [notation.js](src/notation.js) |
+| 6d | Derive, draw, edit and print the score | [score.js](src/score.js), [staff.js](src/staff.js), [notation.js](src/notation.js), [print-score.js](src/print-score.js) |
 | 7 | Ranges, positions, panel geometry and help | [practice-ranges.js](src/practice-ranges.js), [range-controls.js](src/range-controls.js), [fretboard.js](src/fretboard.js), [note-state.js](src/note-state.js), [layout.js](src/layout.js), [help.js](src/help.js) |
 | 8 | Browser entry, event delegation, view mounting and focus | [index.html](index.html), [app.js](src/app.js), [workspace.js](src/workspace.js) |
 
@@ -55,7 +56,7 @@ index.html → app.js → restore → History → render → mountWorkspace
 
 1. On startup the storage adapter tries the current v2 save, then a last-good copy if the current data is damaged. A first visit opens First steps. Import migrates older data before validation. Invalid input cannot enter history.
 2. A project holds settings, randomization flags, practice rules, ordered events and the selected event ID. A committed edit validates and snapshots the previous project. Undo retains up to 80 edits. After a new edit the redo stack is empty.
-3. `render()` captures focus, pan and disclosure state, rebuilds markup, mounts the selected workspace and restores the view. Delegated handlers survive element replacement. The optional notation panel computes its SVG only when opened. The first Learn action finds the home pitch on the lowest visible fret, plays it and focuses that button. Reading size is a browser preference outside the project.
+3. `render()` captures focus, pan and disclosure state, rebuilds markup, mounts the selected workspace and restores the view. Delegated handlers survive element replacement. The optional notation panel computes its SVG only when opened. The first Learn action finds the home pitch on the lowest visible fret, plays it and focuses that button. Reading size and swipe behavior are browser preferences outside the project.
 4. Passage bounds, count-in, response mode, challenge answers and the active streak live in memory. A weak map associates passage bounds with Undo and Redo snapshots, so reviewing a saved passage is reversible. Workspace preferences persist separately. Named copies and finished self-checks each keep independent project snapshots.
 5. Saving compares the last observed storage value with the current one. A detected competing write leaves the local edit in memory with export and retry available. This check is best effort. Web Storage offers no atomic cross-tab transaction. A successful current save may rotate the previous valid value into backup. A corrupt library stays read-only.
 
@@ -66,6 +67,8 @@ index.html → app.js → restore → History → render → mountWorkspace
 `fretboard.view()` creates cells keyed by string and fret. `mount()` associates those keys with the new buttons and installs the resize observer. On each change in sounding event, `refresh()` visits the union of old and new positions. A chord-root change can recolor every fret, so that case visits the whole map. The original HTML and later updates share one description of spelling, color and accessible name. The challenge owns masked labels until it ends.
 
 Example for a move from s1:3 to s2:2 with fixed tonic. Only the two positions need a new selected state. The same buttons retain focus order, listeners and scroll position. String captions and the chord overlay update separately. The [browser regression](scripts/access-checks.mjs) compares the actual sounding step, staff highlight and selected buttons through a loop.
+
+In Practice, `selectStep` can also update the board in place. It still calls `commit` for validation, Undo, passage tracking and persistence. A callback then updates the card, lock, position highlights, guide, score and print selection. Changing the editor mode, entering setup or having a result to dismiss uses the usual render. The [large project check](scripts/selection-profile.mjs) measures click through layout, verifies all 12 positions and requires zero discarded boards across ten choices.
 
 ### Generate a playable pattern
 
@@ -96,11 +99,26 @@ Doubled fret and string centers retain half positions. Travel costs two points p
 
 The position search tests new shapes against reach limits. A separate pass assigns [finger numbers](https://www.fender.com/articles/chords/how-to-read-a-chord-chart) to the current or suggested passage. Sort the held notes by fret, then by physical string. Enumerate ordered fingers 1–4. A barre may pass below a higher fretted note, but cannot cross a sounding lower or open note. For F major, frets 1, 3, 3, 2, 1, 1 from low to high can share the index on fret 1. The next pass minimizes changes of hand position along the line. An unsupported shape gets an explanation.
 
-For scale length L, spacing from fret a to b is `L × (2^(-a/12) − 2^(-b/12))`. We assume 648 mm guitar or 864 mm bass. The normal limit is 105 mm and four gaps. Shorter reach uses 72 mm and three gaps. These are adjustable teaching assumptions. The model omits finger lengths, wrist angle and personal technique.
+For scale length L, spacing from fret a to b is `L × (2^(-a/12) − 2^(-b/12))`. Start at 648 mm for guitar or 864 mm for bass. [Measure the scale](https://www.stewmac.com/fretscales) or double the nut-to-12th-fret distance. The default limit is 105 mm and four gaps. Shorter reach uses 72 mm and three gaps. `exampleReach` rounds a familiar span up to a tenth of a millimetre so the example still qualifies. Open and capoed strings need no finger. These estimates omit neck width, wrist angle and technique. Only an explicit save writes four preferences for that instrument family.
+
+`stepOptions` checks one step independently. It can show a reachable alternative that would raise the passage cost. The player can apply just that position and Undo it. When there is no placement, the guide identifies a lock, an ordering constraint or a specific failed example. A rejected example need not explain every other rejection.
 
 ### Read and edit rhythm
 
 [Standard notation](https://www.w3.org/2021/06/musicxml40/tutorial/notation-basics/) is derived from the same 96 ticks per quarter as playback and MIDI. `scorePlan` splits each duration at bar lines. Within a bar a small table finds a low-cost sum of conventional values. Ties join pieces of the same sounding event. Unsuitable lengths retain an exact tick label. `staffLayout` maps spelled pitches to lines, adds an octave to written guitar and bass pitches and places an octave indicator under the clef. A transparent keyboard button spans all fragments of its event.
+
+The rhythm pass preserves compound pulses, groups mixed 3:2 values within the bar and keeps exact ticks for unsupported lengths. Staff and tab share the same horizontal positions. A [string number](https://www.w3.org/2021/06/musicxml40/musicxml-reference/elements/string/) and [fret number](https://www.w3.org/2021/06/musicxml40/musicxml-reference/elements/fret/) preserve physical identity even for unisons. ToneDef counts frets from the nut. Parentheses continue a hold. A blank column is silent.
+
+On [beforeprint](https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Media_queries/Printing), rebuild only the chosen steps as printable lines with their original step numbers, bar and pulse. The browser paginates these lines. `afterprint` removes the temporary markup. The saved pattern never contains SVG or page breaks.
+
+### Compare a single note
+
+From **Find C on the neck → Try on your instrument**, `noteLists` resolves string 2, fret 1 on a standard guitar to C4. A passage expands each chord into string targets and skips rests. The estimate uses pitch alone, so a different position producing the same C4 can also match. [Playing by ear](https://www.fender.com/online-guitar-tuner/) stays available without input permission.
+
+1. Only a press of **Use microphone** requests [getUserMedia](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia). An unanswered request expires in the app after 45 seconds. Each request owns a session object. If a late grant no longer owns that session, [stop every track](https://developer.mozilla.org/en-US/docs/Web/API/MediaStreamTrack/stop) immediately.
+2. Connect input to an analyser. There is no recorder or speaker connection. Every 80 ms, look at roughly 120 ms of recent samples. An adaptation of [YIN](https://pubmed.ncbi.nlm.nih.gov/12002874/) estimates the period independently of the expected pitch. Find the first reliable minimum of the normalized difference between a window and its delayed copy. Refine the period with a parabola and divide sample rate by period.
+3. Reject quiet or unstable input. Take the median of three consistent estimates. Compute `1200 × log2(heard / target)` cents. Only the rounded result within ±15 is a match. Keep changing numbers outside the [spoken status](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html). Optional automatic advance needs five matching readings. Repeated notes also require a break.
+4. Close the input on cancel, hiding the page, interruption, a reference sound or three minutes of listening. Leave the project and self-ratings untouched. [Browser fixtures](scripts/note-checks.mjs) substitute a Web Audio stream before navigation so the test cannot open a hardware microphone.
 
 For a real split into three, `rhythmEdit` makes independent attacks of 32 + 32 + 32 ticks from one quarter, giving each copy fresh event and note IDs. It returns validated music and adjusted passage bounds to one Undo transaction. Later alternate strokes follow their new step numbers. Independent rhythmic voices would require a new timing model.
 
@@ -114,7 +132,9 @@ Each question can be solved once. A failed attempt or **Show me** marks it for r
 
 **Needs work at 80 → Clean at 75 → Finish & save** leaves a target at 80. The coach snapshots the entire project at the last rating. A change of passage preserves that draft until discard, a new start or page exit. Finishing writes one session with an ordered attempt log, first tempo, range, last rating time, elapsed seconds and optional note. The project schema and seed stay unchanged.
 
-[IndexedDB](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API/Using_IndexedDB) serializes the capacity check and insert in one write transaction. Wait for [transaction completion](https://developer.mozilla.org/en-US/docs/Web/API/IDBTransaction/complete_event) before discarding the draft. A failed write keeps export and retry available. Clear deletes only displayed numeric keys. The 100-entry cap bounds the number of snapshots loaded together. Large libraries would benefit from separate summary records and paged reads.
+[IndexedDB](https://developer.mozilla.org/en-US/docs/Web/API/IndexedDB_API/Using_IndexedDB) serializes the capacity check and insert in one write transaction. Wait for [transaction completion](https://developer.mozilla.org/en-US/docs/Web/API/IDBTransaction/complete_event) before discarding the draft. A failed write keeps export and retry available. A confirmed clear covers the loaded library, including filtered pages. A later addition in a different tab keeps its own key.
+
+`scan` reads four records at a time in key order. It schedules the next request while the transaction is active. The archive view renders five cards per page. Search keeps the original row indexes for actions. Recommendations and exports still need the whole library, bounded at 100 entries. If that limit grows, consider a separate index of summaries.
 
 Restoring a file first checks its size, format and every entry. Only valid, distinct additions reach the preview. At confirmation a fresh read in the write transaction checks duplicates and capacity again, so another tab can save safely. Any failed insert aborts the whole batch. [Revision checks](scripts/revision-checks.mjs) inject a failure during the second insert and verify the first one rolls back. History contains complete projects and player notes. Question archives contain neither.
 
@@ -127,6 +147,8 @@ This builds on the explicit practice log in [Soundslice](https://www.soundslice.
 `playbackPlan` converts ticks using `60 / tempo / 96`, preserving original event indices for alternate strokes. **Listen → play** appends a second turn with silent guide notes and a click. Each turn starts its own pulse, even for an off-beat passage. A 6/8 count-in has two dotted-quarter pulses. A 7/8 count-in has seven eighth-note pulses.
 
 The JavaScript timer wakes about every 20 ms to queue up to 120 ms of audio against `AudioContext.currentTime`. Integer beat indices prevent extra clicks from accumulated rounding. After a stall, expired attacks are dropped. Stop invalidates pending audio initialization and releases voices. Plucked voices share four possible wavetables per context. Every attack owns its filter and gain. See [the synthesis and MIDI guide](docs/GUITAR-PLAYBACK.md).
+
+Each [touch pointer](https://developer.mozilla.org/en-US/docs/Web/API/Pointer_events/Multi-touch_interaction) owns a voice on one distinct string, up to four at once in Learn and Practice. Key gestures and challenge answers stay separate. Capture loss or cancellation releases the voice. **Swipe to scroll** leaves panning to the browser and uses ordinary taps for audition. If the [audio context stops running](https://developer.mozilla.org/en-US/docs/Web/API/BaseAudioContext/state), invalidate pending attacks and stop the transport. A new play action can restart it.
 
 The same attack plan feeds format-0 [MIDI export](src/midi.js). Multiply written ticks by 20 and round only individual strum offsets. Convert absolute boundaries to delta times when emitting bytes. Separate string channels let two notes of the same pitch stop independently. A swing pair of 64 and 32 ticks becomes 1,280 and 640 ticks at 1,920 ticks per quarter.
 
@@ -181,6 +203,9 @@ For the Firefox and WebKit workflow, serve the build with `npm run preview` and 
 | 11 | Restore saved reviews | Import the same archive twice. The second preview must offer zero additions. Simulate an interrupted write and retain all prior entries. |
 | 12 | Add a rhythm | Split one quarter into three. Verify three 32-tick attacks, unchanged overall time, a matching staff and a single Undo. See [score tests](tests/score.test.mjs). |
 | 13 | Replace a pending search | Deliver callbacks in reverse order in [controller tests](tests/generation-controller.test.mjs). Only the latest request may commit. |
+| 14 | Estimate one pitch | Check the [synthetic plucks](tests/pitch.test.mjs). Transpose by an octave and expect a mismatch. Grant a delayed request after closing and verify the input track ends. |
+| 15 | Personalize a hand shape | Change scale length with fixed frets. Verify the width changes proportionally and a saved guitar choice leaves bass alone. See [reach tests](tests/hand-profile.test.mjs). |
+| 16 | Print one passage | Compare the tab of the [two bass positions](docs/examples/bass-C.json). Both pitches are C2. The fret numbers must differ. Check the [printed score tests](tests/score-print.test.mjs). |
 
 To add a rhythm, update the schema choice list and `RHYTHM_PATTERNS`. Add the counting cue and cycle in ticks. Verify even spacing, locked slots, rests and seeded choices with [rhythm tests](tests/rhythm.test.mjs). Preserve existing IDs because saved projects refer to them.
 

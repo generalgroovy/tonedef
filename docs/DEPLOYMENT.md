@@ -1,5 +1,29 @@
 # Deployment and rollback
 
+## 1.17.0 · practise with your instrument
+
+[Open ToneDef](https://generalgroovy.github.io/tonedef/) · [Hosted build](https://generalgroovy.github.io/tonedef/build.json) · [Candidate browser and build checks](https://github.com/generalgroovy/tonedef/actions/runs/53156825951) · [Windows NVDA](https://github.com/generalgroovy/tonedef/actions/runs/53156825949) · [Main releases](https://github.com/generalgroovy/tonedef/actions/workflows/pages.yml?query=branch%3Amain)
+
+[Candidate f5ac8a0](https://github.com/generalgroovy/tonedef/commit/f5ac8a0b7a0a3b686619964fe38c5b87b09fe814) passed all four checks. The 56 runtime files have SHA-256 `7a689b2ccc0f2bbffc02eb2c77eff0a7dbb1f1ea072212a67598e04fe13514f0`. The documentation commit updates the revision in the manifest. The release preserves the existing project format and both archive formats. Microphone comparison requires a deliberate request. No audio or pitch results are saved.
+
+| Check | 1.16.0 at aa20873 | 1.17.0 candidate |
+| --- | --- | --- |
+| Node | 185 tests | 205 passed |
+| Chromium | 31 checks | 34 passed, including touch, note input and full-size step selection |
+| Firefox 144.0.2 and WebKit 26.0 | Practice, MIDI, fingers and rhythm | Also checked individual positions, measured reach and tab |
+| Windows NVDA | Five focus reports | Nine, including the microphone button, tab and print. The challenged fret announced string and fret without pitch or key hints. |
+| Select 10 steps on a 12-string project | Board rebuilt 10 times, median 116.15 ms | Zero rebuilds, median 33.25 ms |
+| Open 100 large self-checks | 100 cards, 940 modal elements | 5 cards, 83 elements |
+| Median largest gap in the history timer | 367 ms | 34 ms |
+
+**Measurement conditions.** [Step selection](../scripts/selection-profile.mjs) used local Chrome at 1280 × 840 with 128 twelve-note steps, alternating locks and 444 fret buttons. Timings cover click through forced layout. A previous local 1.17 run measured 27.05 ms and the candidate CI run measured 15.7 ms. The regression checks work avoided and correct selection because elapsed time varies with system load.
+
+The history comparison substituted the 1.16 archive modules in the same local app at 390 × 844. It opened 100 synthetic sessions with 128 twelve-note steps each (13,338,344 bytes) three times per version. A 5 ms timer measured the largest gap during each open. Median total opening time was similar, 592 ms then 583 ms. The main gain was shorter pauses. The full collection is still read for review. [Archive checks](../scripts/revision-checks.mjs) cover paging, filtered actions, export, concurrent writes and failure recovery.
+
+**Limits.** [Pitch tests](../tests/pitch.test.mjs) used 234 synthetic samples across 44.1, 48 and 96 kHz. Worst deviation was 5.41 cents on those signals. [Input checks](../scripts/note-checks.mjs) used an isolated virtual stream, including denied and late permission and page exit. [Touch checks](../scripts/touch-checks.mjs) used emulation. Chromium generated PDFs and both example sheets were inspected. Human learning, real instruments and microphones, physical phones and printers, independent assistive use and musical engraving review remain open in the [playtest](PLAYTEST.md).
+
+**Release and rollback.** Only main publishes after the application and both browser jobs pass. The Windows job runs separately. Build the clean main commit and run `npm run verify:live` to compare each served file and the manifest. To roll back, revert these commits on a branch and repeat the same checks. Keep exported libraries. Version 1.16 ignores the new local hand and scrolling preferences.
+
 ## 1.16.0 · from a first note to a written passage
 
 [Open ToneDef](https://generalgroovy.github.io/tonedef/) · [Hosted build](https://generalgroovy.github.io/tonedef/build.json) · [Candidate browser and build checks](https://github.com/generalgroovy/tonedef/actions/runs/53150473865) · [Spoken control check](https://github.com/generalgroovy/tonedef/actions/runs/53150473781) · [Main releases](https://github.com/generalgroovy/tonedef/actions/workflows/pages.yml?query=branch%3Amain)

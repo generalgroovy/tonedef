@@ -1,8 +1,8 @@
 # ToneDef 1.11 — learning through practice
 
-For the current challenge controls, passage scope, string filtering and first-try scoring, see [How ToneDef works](../LEARNING.md#match-by-ear-or-review-a-passage). The 1.11 behavior below records the original learning path.
+For the current challenge controls, passage scope, string filtering and first-try scoring, see [How ToneDef works](../LEARNING.md#match-by-ear-or-review-a-passage). The 1.11 behavior below records the original learning path. The optional [single-note comparison](../LEARNING.md#compare-a-single-note) was added in 1.17.
 
-This is the current supplement to [REBUILD](REBUILD.md), [Exercise workspace](EXERCISE-WORKSPACE.md) and [Visual practice](VISUAL-PRACTICE.md). Existing instrument, gesture, pattern, theory, generation, lock, import/export and layout contracts remain in force. No new account, runtime dependency, project field or storage migration is needed.
+This was the 1.11 supplement to [REBUILD](REBUILD.md), [Exercise workspace](EXERCISE-WORKSPACE.md) and [Visual practice](VISUAL-PRACTICE.md). Existing instrument, gesture, pattern, theory, generation, lock, import/export and layout contracts remain in force. No new account, runtime dependency, project field or storage migration is needed.
 
 ## Product contract
 
@@ -27,7 +27,7 @@ Practice More choices adds picking and conditionally finger order, using the exi
 
 ## Self-assessed practice loop
 
-`src/practice-coach.js` owns pure session transitions and a small DOM controller. Practise this pattern is a native disclosure in Practice, after speed/repeat. Start requires at least one sounding event. Listen to the saved pattern with the existing Play control; play on the physical instrument; mark Clean pass or Needs work. The app explicitly does not listen to or grade the instrument.
+`src/practice-coach.js` owns pure session transitions and a small DOM controller. Practise this pattern is a native disclosure in Practice, after speed/repeat. Start requires at least one sounding event. Listen to the saved pattern with the existing Play control; play on the physical instrument; mark Clean pass or Needs work. Self-checks require no audio input and use the player’s own ratings.
 
 Session shape: `{active,streak,passes,best,tempo,message}`; no localStorage. Start resets it. Clean adds one total pass and increments a capped 0…3 streak at current tempo. Three passes record a best completed tempo and reveal an optional `min(240,tempo+5)` action. Needs work resets the streak. Slower uses `max(30,tempo−5)`. Speed changes use the normal project transaction and Undo. They never occur automatically and never start playback. Any changed tempo, including Undo, resets the streak but retains session totals/best. End deactivates the session. Closing/reopening the disclosure or changing view keeps the in-memory session. A reload does not.
 
