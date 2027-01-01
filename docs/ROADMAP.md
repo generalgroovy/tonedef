@@ -1,14 +1,14 @@
 # Roadmap
 
-ToneDef 1.15 adds saved self-checks, review by tempo, fingering previews, eight rhythm choices, tuning-aware plucks and MIDI export. The [source guide](../LEARNING.md) covers the algorithms and the [release record](DEPLOYMENT.md) distinguishes automated evidence from human acceptance.
+ToneDef 1.16 adds a playable first lesson, larger type and frets, fretting-hand diagrams, portable self-checks, saved questions and editable staff notation. The [source guide](../LEARNING.md) covers the algorithms. The [release record](DEPLOYMENT.md) separates software checks from human evaluation.
 
 ## Next work in order of expected value
 
-1. **Play through real passages with musicians.** Compare original and suggested positions with different hand spans, capo settings and tunings. Observe whether a player can save a troublesome measure, return the next day, find the right speed and reproduce it. Collect concrete failures before tuning movement weights or adding finger assignments.
-2. **Check physical input, assistive technology and listening.** Test Safari on iPhone, Chrome on Android, screen readers and keyboards. Exercise slides, bends, small-screen dialogs, audio interruption and private browsing. Compare picked guitar and fingerstyle bass at matched volume on headphones and speakers.
-3. **Make review portable.** The current local archive is export-only. Design a versioned restore with preview, duplicate detection, validation and an atomic capacity check. Evaluate a separate opt-in queue for missed fretboard questions. Keep those answers distinct from self-rated instrumental passes.
-4. **Explain difficult voicings.** When no lower-cost path exists, show the limiting locked step, string pool or fret window if the solver can prove the reason. Test reach, barres and independent voice motion on real music before implying physical feasibility.
-5. **Keep reducing integration complexity.** Move generation request ownership and incremental board updates out of the app module under tests for stale requests, focus and playback. Evaluate readable staff notation and per-string MIDI articulation after the playback and comfort trials.
+1. **Observe people using real instruments.** Run the [short playtest](PLAYTEST.md) with guitarists and bassists at different experience levels. Check the first sound, finger placement, listening, reading comfort and returning to a passage. Keep the reach estimates conservative until players can compare them.
+2. **Check phones and assistive use.** Exercise real iOS and Android audio interruption, multi-touch and screen readers. Compare spoken focus and hidden exercises with keyboard-only use and larger text. Resolve measured barriers first.
+3. **Explain difficult passages.** Show which locked step, fret window or string pool blocks a change when provable. Evaluate an optional actual scale length and alternatives for a single difficult chord. Avoid adding setup to the first lesson.
+4. **Improve score reading.** Validate accidentals, dense chord collisions, compound meter and triplets with teachers. Prioritize a printable staff with synchronized tab before considering independent voices or interchange formats.
+5. **Keep the editor responsive.** Profile 12 strings, 128 steps and large saved histories on modest devices. Use the existing identity and timing checks to target slow edits, then consider paging long archives.
 
 ## More instruments
 

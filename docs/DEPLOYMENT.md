@@ -1,5 +1,28 @@
 # Deployment and rollback
 
+## 1.16.0 · from a first note to a written passage
+
+[Open ToneDef](https://generalgroovy.github.io/tonedef/) · [Hosted build](https://generalgroovy.github.io/tonedef/build.json) · [Candidate browser and build checks](https://github.com/generalgroovy/tonedef/actions/runs/53150473865) · [Spoken control check](https://github.com/generalgroovy/tonedef/actions/runs/53150473781) · [Main releases](https://github.com/generalgroovy/tonedef/actions/workflows/pages.yml?query=branch%3Amain)
+
+The [candidate at 95bc823](https://github.com/generalgroovy/tonedef/commit/95bc823af63cd7ecceaa21f4802107e81a283837) passed the application, layout, browser compatibility and NVDA jobs. Its 50 runtime files have SHA-256 `cc3fa7b180c2e80cf6f7e15b5396fa19eec0f06831b6f696679207ea0ee1f096`. The following documentation and practice files stay outside `dist/`. The final commit changes the source revision in the manifest.
+
+| Check | 1.15.0 at c04a6b9 | 1.16.0 candidate |
+| --- | --- | --- |
+| Node tests | 161 | 185 passed |
+| Chromium checks | 27 | 31 passed, including large print, saved questions, archive rollback, barres and triplets |
+| Firefox 144.0.2 and WebKit 26.0 | Practice and MIDI workflow | Also ran finger guide and rhythm editing |
+| Spoken controls | Automated rule checks | Windows NVDA reported five focused controls including string 1 fret 0, the new first action, Practice, finger guide and staff |
+| Loop with 78 fret buttons | 10 board replacements over 9 observed changes | 0 replacements over 7 observed changes, original buttons still connected |
+| Review and restore | History exported only, missed questions in memory | Both libraries restore separately with duplicate and capacity checks |
+
+For the local board comparison, a mutation observer counted removed `.board-scroll` elements during the built-in chord progression at 120 bpm, one quarter per step, chord-relative colors, 1280 × 840. The runs observed different numbers of changes. This measures DOM replacement, not frame rate. The [durable regression](../scripts/access-checks.mjs) also checks selected positions and the staff highlight against the playing event.
+
+[Restore checks](../scripts/revision-checks.mjs) cover an invalid item, a second-write abort, a competing writer, delayed reads, reloading and explicit retirement of solved questions. [Hand tests](../tests/hand.test.mjs) include 1,024 small five-string shapes. The [score tests](../tests/score.test.mjs) check exact timing and protected edits. Both [example projects](PLAYTEST.md) were imported, inspected on the neck and staff, split and undone with a 424 px emulated touch viewport.
+
+**Evidence limits.** NVDA was asked to announce system focus on a disposable Windows runner. That does not establish independent screen-reader usability. Rendered audio and software measurements cannot establish sound quality on personal speakers. Physical Android, iOS, guitar and bass trials and human learning outcomes remain open. See the [hands-on plan](PLAYTEST.md).
+
+**Release and rollback.** Only main publishes, after application, Chromium and portability jobs pass. The Windows speech check runs separately. From a clean checkout build and run `npm run verify:live` to compare each served file and the revision. For rollback, revert release changes on a branch and repeat the same checks. Keep exported libraries. Version 1.15 can read projects and its self-check store, but has no UI for the new question store.
+
 ## 1.15.0 · return to a passage
 
 [Open ToneDef](https://generalgroovy.github.io/tonedef/) · [Hosted build](https://generalgroovy.github.io/tonedef/build.json) · [Candidate checks](https://github.com/generalgroovy/tonedef/actions/runs/52928684779) · [Main releases](https://github.com/generalgroovy/tonedef/actions/workflows/pages.yml?query=branch%3Amain) · [Rebuild guide](../LEARNING.md)
