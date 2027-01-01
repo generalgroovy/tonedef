@@ -17,7 +17,10 @@ function readProject(text) {
 // Keep even a nearly full imported backup within the file picker's byte limit.
 export function projectJSON(project, pretty = false) {
   const text = JSON.stringify(project, null, pretty ? 2 : 0);
-  if (new TextEncoder().encode(text).length <= MAX_PROJECT_BYTES) return text;
+  // UTF-8 needs at most three bytes per UTF-16 code unit. Only allocate a
+  // second buffer when the encoded size could actually cross the limit.
+  if (text.length * 3 <= MAX_PROJECT_BYTES ||
+      (text.length <= MAX_PROJECT_BYTES && new TextEncoder().encode(text).length <= MAX_PROJECT_BYTES)) return text;
   if (pretty) return projectJSON(project);
   throw Error("Project exceeds 500 KB. Shorten it before saving or exporting.");
 }
@@ -25,12 +28,19 @@ export function projectJSON(project, pretty = false) {
 // Even reading window.localStorage may throw when storage access is disabled.
 export function createProjectStorage(storage = () => window.localStorage) {
   let lastCurrent = null;
+  let currentValid = false, verifiedPrevious = null;
   function restore(firstSteps, example) {
+    lastCurrent = null;
+    currentValid = false;
+    verifiedPrevious = null;
     try {
       lastCurrent = storage().getItem(CURRENT);
       if (lastCurrent === null) return { project: firstSteps() };
       const current = readProject(lastCurrent);
-      if (current) return { project: current };
+      if (current) {
+        currentValid = true;
+        return { project: current };
+      }
       const backup = readProject(storage().getItem(BACKUP));
       return {
         project: backup ?? example(),
@@ -48,12 +58,18 @@ export function createProjectStorage(storage = () => window.localStorage) {
     const previous = store.getItem(CURRENT);
     if (previous !== lastCurrent)
       throw Error("Another save is on this device. Export this project before reloading.");
-    if (previous === text) return;
+    if (previous === text && currentValid) return;
+    // Validate the actual serialized bytes before replacing any working
+    // save. Immediate Undo and Redo can reuse the previous verified text.
+    // Never trust project object identity, since a draft can be edited.
+    if (text !== verifiedPrevious) importProject(text);
     // Give the current edit priority under quota pressure. A failed write
     // leaves both the previous project and its recovery copy unchanged.
     store.setItem(CURRENT, text);
     lastCurrent = text;
-    if (previous && readProject(previous)) {
+    verifiedPrevious = currentValid ? previous : null;
+    currentValid = true;
+    if (verifiedPrevious !== null) {
       try { store.setItem(BACKUP, previous); } catch {}
     }
   }

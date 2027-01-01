@@ -1,4 +1,4 @@
-import { clone, importProject, validateProject } from './model.js';
+import { clone, readParsedProject, validateProject } from './model.js';
 import { createJournalStore } from './journal-store.js';
 import { projectJSON } from './project-storage.js';
 import { passageEvents, validatePassage } from './focused-practice.js';
@@ -64,7 +64,7 @@ export function reviewTargets(entries, identity = reviewIdentity) {
 export function resumeSession(entry, tempo = entry.attempts.at(-1).tempo) {
   checkSession(entry);
   if (!entry.attempts.some(a => a.tempo === tempo)) throw Error('This tempo was never rated.');
-  const { project, range } = clone(entry);
+  const project = clone(entry.project), range = clone(entry.range);
   project.settings.tempo = tempo;
   project.selectedId = project.events[range.min - 1].id;
   return { project, range };
@@ -80,10 +80,12 @@ export const practiceJournal = createJournalStore({
   fullMessage: 'History is full. Export and delete an older self-check, then try again.',
   decode(entry) {
     const { id, version, finishedAt, elapsedSeconds, startTempo, attempts, range, note } = entry;
-    const project = importProject(projectJSON(entry.project));
-    // importProject validates the migrated snapshot. Check the byte limit again
-    // because adding defaults to an older project can increase its size.
-    projectJSON(project);
+    // V2 migration only adds defaults. Legacy V1 can replace fields, so
+    // enforce its size limit before migration too. Serialize once after
+    // migration and keep the exact JSON representation, including any
+    // extension numbers that overflowed to Infinity while decoding.
+    if (entry.project?.version === 1) projectJSON(entry.project);
+    const project = JSON.parse(projectJSON(readParsedProject(entry.project)));
     return checkDetails({
       id, version, finishedAt, elapsedSeconds, startTempo, note, project,
       attempts: attempts.map(({ rating, tempo }) => ({ rating, tempo })),

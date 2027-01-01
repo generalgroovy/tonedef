@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clone, createNote, defaultProject, emptyEvent } from '../src/model.js';
+import { clone, createNote, defaultProject, emptyEvent, importProject } from '../src/model.js';
 import { finishSession, practiceJournal, SESSION_LIMIT } from '../src/practice-journal.js';
 import { makeReviewSet, questionStore, reviewOnNeck } from '../src/review-sets.js';
 import { recallTargets } from '../src/recall-round.js';
@@ -38,6 +38,33 @@ test('1.15 archives restore without trusting local keys or object property order
   assert.deepEqual(rows, original);
   assert.deepEqual(local, [{ ...a, id: 1 }]);
   assert.equal(practiceJournal.preview([...local, ...additions], rows).additions.length, 0);
+});
+
+test('Archive project migration matches standalone import and enforces the final UTF-8 byte limit', () => {
+  for (const version of [1, 2]) {
+    const entry = saved(), p = entry.project;
+    p.version = version;
+    delete p.practice;
+    delete p.settings.practiceRanges;
+    delete p.settings.rhythmPattern;
+    delete p.randomize.rhythmPattern;
+    const [row] = practiceJournal.readArchive(practiceJournal.archive([entry]));
+    assert.deepEqual(row.project, importProject(JSON.stringify(p)));
+    p.extra = '';
+    p.extra = 'x'.repeat(499999 - Buffer.byteLength(JSON.stringify(p)));
+    assert.equal(Buffer.byteLength(JSON.stringify(p)), 499999);
+    assert.throws(() => practiceJournal.readArchive(practiceJournal.archive([entry])), /Item 1/);
+  }
+});
+
+test('Non-finite extension numbers keep the same representation across export and reimport', () => {
+  const row = saved();
+  row.project.extension = 'large-number';
+  const text = practiceJournal.archive([row]).replace('"large-number"', '1e309');
+  const restored = practiceJournal.readArchive(text);
+  assert.equal(restored[0].project.extension, null);
+  const reimported = practiceJournal.readArchive(practiceJournal.archive(restored));
+  assert.equal(practiceJournal.preview(restored, reimported).duplicates, 1);
 });
 
 test('Reject a broken file, unsupported format, invalid nested project or invalid attempt as one unit', () => {
