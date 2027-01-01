@@ -33,7 +33,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           .\node_modules\.bin\guidepup.cmd install nvda
           Pop-Location
-      - name: Listen to five controls in the built app
+      - name: Listen to focused controls in the built app
         shell: pwsh
         run: |
           $env:TONEDEF_SCREEN_TOOLS = Join-Path $env:RUNNER_TEMP tonedef-reader

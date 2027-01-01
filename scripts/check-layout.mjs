@@ -15,6 +15,9 @@ import {accessChecks} from './access-checks.mjs';
 import {handChecks} from './hand-checks.mjs';
 import {notationChecks} from './notation-checks.mjs';
 import {revisionChecks} from './revision-checks.mjs';
+import {noteChecks} from './note-checks.mjs';
+import {touchChecks} from './touch-checks.mjs';
+import {selectionProfile} from './selection-profile.mjs';
 import { createServer } from 'node:http';
 import { mkdir, readFile, writeFile, mkdtemp, rm } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
@@ -733,12 +736,15 @@ try {
     console.log(`PASS ${label}: ${after.pageHeight}px, fretboard ${after.board.width}x${after.board.height}px`);
     await context.close();
   }
-  for (const check of [recallChecks, storageChecks, workflowChecks, practiceWorkflowChecks, historyChecks, soundChecks, accessChecks, handChecks, notationChecks, revisionChecks]) {
-    const width = [handChecks,accessChecks].includes(check) ? '320px-' : '390x844-';
+  for (const check of [recallChecks, storageChecks, workflowChecks, practiceWorkflowChecks, historyChecks, soundChecks, accessChecks, handChecks, notationChecks, revisionChecks, noteChecks, touchChecks]) {
+    const width = [handChecks,accessChecks,noteChecks].includes(check) ? '320px-' : check === touchChecks ? 'touch-' : '390x844-';
     report.interactions.push({viewport: check === soundChecks ? 'offline-audio' : width + check.name,
       checks: await check(browser, origin, { output })});
     console.log('PASS ' + check.name);
   }
+  const profile = await selectionProfile(browser, origin);
+  report.interactions.push({viewport:'12-strings-128-steps', checks:['Stable fretboard, guide, selection and printed step'], profile});
+  console.log('PASS selectionProfile', JSON.stringify(profile));
   console.log('VISUAL_WORKSPACE_REPORT='+JSON.stringify(report));
 } finally {
   await writeFile(path.join(output,'report.json'),JSON.stringify(report,null,2));

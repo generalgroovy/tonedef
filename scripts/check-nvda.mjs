@@ -32,17 +32,33 @@ try {
         const recent = (await nvda.spokenPhraseLog()).slice(cursor).join(' ');
         if (expected.test(recent)) {
           console.log('PASS NVDA', selector, recent.slice(-220));
-          return;
+          return (await nvda.spokenPhraseLog()).slice(cursor).filter(phrase => expected.test(phrase)).at(-1);
         }
       }
       assert.fail('Missing announcement for ' + selector + ' in ' + JSON.stringify((await nvda.spokenPhraseLog()).slice(-8)));
     }
     await listen('#workspace-practice', /practice/i);
     await listen('#learn-find', /find .*on the neck/i);
+    await page.locator('#learn-find').click();
+    await page.locator('#try-lesson').click();
+    await listen('#check-mic', /use microphone/i);
+    await page.locator('.modal-close').click();
     await listen('.fret[tabindex="0"]', /string.*fret/i);
+    await page.locator('#recall > summary').click();
+    await page.locator('#recall-hidden').check();
+    await page.locator('#recall-start').click();
+    const fret = '.fret[tabindex="0"]';
+    assert.match(await page.locator(fret).getAttribute('aria-label'), /^string \d+, fret \d+$/i);
+    const masked = await listen(fret, /string.*fret/i);
+    assert.ok(masked, 'NVDA reports the physical position together');
+    assert.doesNotMatch(masked, /in key|outside key|in pattern|C4/i);
+    await page.locator('#recall-stop').click();
     await page.locator('#workspace-practice').click();
     await page.locator('#practice-passage > summary').click();
     await listen('#practice-fingering', /fingers/i);
     await listen('#pattern-notation > summary', /sheet music/i);
+    await page.locator('#score-summary').click();
+    await listen('#score-tab', /tab/i);
+    await listen('#score-print', /print/i);
   } finally { await browser.close(); }
 } finally { await nvda.stop(); }

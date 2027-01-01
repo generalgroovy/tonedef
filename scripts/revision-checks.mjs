@@ -163,11 +163,65 @@ export async function revisionChecks(browser, origin, { output } = {}) {
     await tap('#recall-stop');
     await tap('#recall-saved');
     await empty('No saved questions yet');
+    // Older pages and filtered rows must keep their original keys. Exports
+    // cover the entire list even when the search matches only one record.
+    const sets = Array.from({ length: 12 }, (_, i) => ({
+      ...questions.sets[0], finishedAt: i + 1, string: i === 1 ? 2 : 6,
+      questions: [{ midi: 40 + i * 12 % 84 + Math.floor(i / 7) }],
+    }));
+    await upload('questions', { ...questions, sets });
+    await tap('#questions-confirm');
+    await empty('Added 12 entries');
+    assert.equal(await page.locator('.session-card').count(), 5);
+    await tap('#questions-entries [data-next]');
+    await page.locator('[data-start-set="5"]').waitFor();
+    await inspect('questions-page');
+    await page.locator('#questions-entries input').fill('string 2');
+    await page.locator('[data-remove-set="10"]').waitFor();
+    assert.equal((await readFile('questions')).sets.length, sets.length);
+    page.once('dialog', d => d.accept());
+    await tap('[data-remove-set="10"]');
+    await empty('Questions removed.');
+    await empty('No matches');
+    assert.equal((await readFile('questions')).sets.some(s => s.string === 2), false);
+    await close();
+    await tap('#workspace-practice');
+    if (!await page.locator('#coach-history').isVisible()) await tap('#practice-coach > summary');
+    await tap('#coach-history');
+    await page.locator('#history-export').waitFor();
+    const checks = Array.from({ length: 14 }, (_, i) => ({
+      ...item, finishedAt: i + 1, note: `Old note ${i}`,
+      attempts: [{ tempo: 42 + i, rating: 'retry' }],
+    }));
+    await upload('history', { ...archive, sessions: checks });
+    await tap('#history-confirm');
+    await empty('Added 14 entries');
+    assert.equal(await page.locator('.session-card').count(), 5);
+    await tap('.review-card summary');
+    await page.locator('#history-revisits [data-next]').waitFor();
+    assert.equal(await page.locator('[data-review]').count(), 5);
+    await tap('#history-revisits [data-next]');
+    await page.locator('[data-review="6"]').waitFor();
+    await tap('.review-card summary');
+    await tap('#history-entries [data-more]');
+    await page.locator('[data-resume="5"]').waitFor();
+    await inspect('history-page');
+    await page.locator('#history-entries input').fill('OLD NOTE 0');
+    await page.locator('[data-resume="16"]').waitFor();
+    assert.equal((await readFile('history')).sessions.length, 17);
+    page.once('dialog', d => d.accept());
+    await tap('[data-remove]');
+    await empty('Self-check removed.');
+    await empty('No matches');
+    const after = await readFile('history');
+    assert.equal(after.sessions.length, 16);
+    assert.equal(after.sessions.some(s => s.note === 'Old note 0'), false);
     assert.equal(await saved(), currentProject);
     assert.deepEqual(errors, []);
     return ['history preview, duplicate detection, invalid record, cancellation and rollback',
       'concurrent recheck, stale file read and unchanged open project',
-      'saved string challenges, reload, separate archive restore and first-try retirement'];
+      'saved string challenges, reload, separate archive restore and first-try retirement',
+      'bounded pages, search, complete exports and correct filtered deletes in both archives'];
   } finally {
     await page.close();
   }

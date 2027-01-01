@@ -7,6 +7,19 @@ export async function handChecks(browser, origin, { output } = {}) {
   page.on('pageerror', e => errors.push(e.message));
   const tap = selector => page.locator(selector).tap();
   const guidance = () => page.locator('#hand-instructions').innerText();
+  async function checkView(name) {
+    assert.ok(await page.locator('#modal').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    if (output) await page.screenshot({path: path.join(output, '320-hand-' + name + '.png')});
+    if (!process.env.TONEDEF_AXE_PATH) return;
+    if (!await page.evaluate(() => !!window.axe)) await page.addScriptTag({path: process.env.TONEDEF_AXE_PATH});
+    const violations = await page.evaluate(async name => {
+      const area = name === 'guide' ? document : document.querySelector('#modal');
+      const { violations } = await window.axe.run(area, { runOnly: {type:'tag',
+        values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']} });
+      return violations.map(v => [v.id, v.nodes.map(n => [n.target, n.failureSummary])]);
+    }, name);
+    assert.deepEqual(violations, [], 'Finger guide accessibility · ' + name);
+  }
   try {
     await page.goto(origin + '/tonedef/');
     const saved = await page.evaluate(async () => {
@@ -31,17 +44,7 @@ export async function handChecks(browser, origin, { output } = {}) {
     assert.deepEqual(await page.locator('.hand-axis').allTextContents(), ['Fret', '3', '2', '1']);
     assert.equal(await page.locator('.hand-dot').count(), 6);
     assert.equal(await page.locator('#fingering-apply').count(), 0, 'Kept steps are read-only');
-    assert.ok(await page.locator('#modal').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
-    if (output) await page.screenshot({path: path.join(output, '320-hand-guide.png')});
-    if (process.env.TONEDEF_AXE_PATH) {
-      await page.addScriptTag({path: process.env.TONEDEF_AXE_PATH});
-      const violations = await page.evaluate(async () => {
-        const { violations } = await window.axe.run(document, { runOnly: {type:'tag',
-          values:['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa']} });
-        return violations.map(v => [v.id, v.nodes.map(n => [n.target, n.failureSummary])]);
-      });
-      assert.deepEqual(violations, [], 'Finger guide accessibility');
-    }
+    await checkView('guide');
     await tap('#hand-options summary');
     await tap('#hand-separate');
     assert.match(await guidance(), /four separate fingers/);
@@ -54,6 +57,17 @@ export async function handChecks(browser, origin, { output } = {}) {
     assert.equal(await page.locator('.hand-list li').count(), 2);
     await tap('#hand-compact');
     assert.match(await guidance(), /too far apart/);
+    assert.match(await guidance(), /72 mm limit/);
+    await page.locator('#hand-scale').fill('455');
+    await page.locator('#hand-scale').press('Tab');
+    assert.equal(await page.locator('.hand-list li').count(), 2);
+    await tap('#hand-use-span');
+    const calibrated = Number(await page.locator('#hand-reach').inputValue());
+    assert.ok(calibrated > 68 && calibrated < 69);
+    assert.equal(await page.locator('#hand-compact').isChecked(), false);
+    await tap('#hand-save');
+    assert.match(await page.locator('#hand-status').innerText(), /Saved for guitar/);
+    await checkView('profile');
     await page.locator('#hand-step').selectOption('4');
     assert.match(await guidance(), /Play string 5 open/);
     await tap('#hand-next');
@@ -61,9 +75,69 @@ export async function handChecks(browser, origin, { output } = {}) {
     await page.keyboard.press('Escape');
     await page.locator('#modal').waitFor({ state: 'hidden' });
     assert.equal(await page.evaluate(() => localStorage.getItem('tonedef.current.v2')), saved);
+    await tap('#practice-fingering');
+    await tap('#hand-options summary');
+    assert.equal(await page.locator('#hand-scale').inputValue(), '455');
+    assert.equal(Number(await page.locator('#hand-reach').inputValue()), calibrated);
+    await page.locator('#hand-scale').fill('99');
+    await tap('#hand-save');
+    assert.match(await page.locator('#hand-status').innerText(), /previous values still apply/);
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('tonedef.hand.guitar.v1')).scale), 455);
+    await page.locator('#hand-scale').fill('455');
+    await tap('#hand-reset');
+    assert.equal(await page.locator('#hand-scale').inputValue(), '648');
+    assert.equal(await page.evaluate(() => localStorage.getItem('tonedef.hand.guitar.v1')), null);
+    await page.keyboard.press('Escape');
+    await page.locator('#modal').waitFor({ state: 'hidden' });
+
+    const current = () => page.evaluate(() => JSON.parse(localStorage.getItem('tonedef.current.v2')));
+    const original = await page.evaluate(async () => {
+      const { defaultProject, emptyEvent, createNote } = await import('./src/model.js');
+      const p = defaultProject();
+      p.settings.fretMax = 24;
+      p.events = Array.from({ length: 3 }, (_, i) => ({
+        ...emptyEvent('chord', 96), locked: i !== 1, picking: 'down',
+        notes: [createNote('s3', 3), createNote('s2', 3)],
+      }));
+      p.selectedId = p.events[1].id;
+      localStorage.setItem('tonedef.current.v2', JSON.stringify(p));
+      return p;
+    });
+    await page.reload();
+    await tap('#practice-passage > summary');
+    await tap('#passage-selected');
+    await tap('#practice-fingering');
+    assert.equal(await page.locator('#fingering-apply').count(), 0, 'No automatic change at zero cost');
+    await tap('#hand-alternate');
+    assert.match(await page.locator('#hand-one').innerText(), /More estimated movement/);
+    assert.match(await guidance(), /fret 8/);
+    await page.locator('#hand-option-next').press('Enter');
+    assert.match(await guidance(), /fret 13/);
+    assert.deepEqual(await current(), original);
+    await checkView('alternative');
+    await tap('#hand-apply-one');
+    const expected = structuredClone(original);
+    Object.assign(expected.events[1].notes[0], { stringId: 's1', fret: 13 });
+    Object.assign(expected.events[1].notes[1], { stringId: 's0', fret: 13 });
+    assert.deepEqual(await current(), expected);
+    assert.equal(await page.locator('.outside-passage').count(), 2);
+    await page.keyboard.press('Control+z');
+    assert.deepEqual(await current(), original);
+    assert.equal(await page.locator('.outside-passage').count(), 2);
+
+    original.settings.fretMax = 4;
+    await page.evaluate(p => localStorage.setItem('tonedef.current.v2', JSON.stringify(p)), original);
+    await page.reload();
+    await tap('#practice-passage > summary');
+    await tap('#practice-fingering');
+    await tap('#hand-blocked summary');
+    assert.match(await page.locator('#hand-blocked').innerText(), /outside the visible frets 0–4/);
+    assert.equal(await page.locator('#hand-apply-one').count(), 0);
+    assert.deepEqual(await current(), original);
     assert.deepEqual(errors, []);
     return ['narrow mirrored diagram and fretting instructions', 'barres and shorter reach',
-      'locked music, keyboard, touch, open string and rest'];
+      'locked music, keyboard, touch, open string and rest', 'calibration, explicit browser save and reset',
+      'single-chord alternatives, passage, undo and a verified fret-window blocker'];
   } finally {
     await page.close();
   }
