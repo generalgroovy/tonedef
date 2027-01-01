@@ -8,7 +8,13 @@ dialog:has(#hand-guide) .modal-close { min-height: 44px; min-width: 44px; }
 #hand-guide p { line-height: 1.55; margin: 8px 0; }
 #hand-guide .button-row { flex-wrap: wrap; gap: 6px; }
 #hand-guide .button-row button { flex: 1 1 170px; }
-.hand-steps, .hand-choices:not([hidden]) { display: grid; gap: 5px; margin-bottom: 8px; }
+.hand-steps:not([hidden]), .hand-choices:not([hidden]) { display: grid; gap: 5px; margin-bottom: 8px; }
+#hand-guide [hidden] { display: none; }
+#hand-alternate, #hand-apply-one, #hand-use-span { width: 100%; }
+#hand-options-nav { margin-block: 8px; align-items: center; text-align: center; }
+#hand-option-count { font-weight: 600; }
+#hand-blocked summary { line-height: 1.4; padding-block: 11px; cursor: pointer; }
+#hand-blocked p, #hand-status { color: var(--muted); }
 .hand-steps { grid-template-columns: 44px minmax(0,1fr) 44px; }
 .hand-steps button { padding: 3px; font-size: 1.15rem; }
 .hand-steps button[aria-disabled=true] { opacity: .5; cursor: default; }
@@ -20,7 +26,10 @@ dialog:has(#hand-guide) .modal-close { min-height: 44px; min-width: 44px; }
 #hand-options { border-block: 1px solid var(--line); margin-block: 12px; }
 #hand-options summary { line-height: 1.4; padding-block: 11px; cursor: pointer; }
 #hand-options label { display: flex; align-items: center; gap: 8px; font-size: .95rem; cursor: pointer; }
-#hand-options input { width: 20px; height: 20px; accent-color: var(--accent); }
+#hand-options input[type="checkbox"] { width: 20px; height: 20px; flex-shrink: 0; accent-color: var(--accent); }
+.hand-measures { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 8px; }
+#hand-options .hand-measures label { flex-direction: column; align-items: stretch; justify-content: end; }
+.hand-measures input { min-width: 0; width: 100%; min-height: 44px; font-size: 1rem; }
 .hand-board {
   display: grid;
   grid-template-columns: 3.3rem repeat(var(--columns), minmax(0,1fr));

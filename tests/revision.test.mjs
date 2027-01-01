@@ -4,6 +4,7 @@ import { clone, createNote, defaultProject, emptyEvent } from '../src/model.js';
 import { finishSession, practiceJournal, SESSION_LIMIT } from '../src/practice-journal.js';
 import { makeReviewSet, questionStore, reviewOnNeck } from '../src/review-sets.js';
 import { recallTargets } from '../src/recall-round.js';
+import { archivePage } from '../src/archive-view.js';
 
 function pattern() {
   const p = defaultProject();
@@ -61,6 +62,45 @@ test('Capacity includes damaged local entries, never evicts and allows duplicate
   assert.throws(() => practiceJournal.preview(local, [a, b]), /full/);
   assert.equal(local.length, SESSION_LIMIT);
   assert.equal(local.at(-1), a);
+});
+
+test('Paging and title searches keep original indexes and clamp after a removal', () => {
+  const rows = Array.from({ length: 11 }, (_, i) => (i % 2 ? 'Notes' : 'Mélody') + i);
+  const search = row => row;
+  assert.deepEqual(archivePage(rows, search, { page: 1 }), {
+    indexes: [5, 6, 7, 8, 9], total: 11, start: 5, end: 10,
+  });
+  assert.deepEqual(archivePage(rows, search, { query: '  méLody ', page: 1 }).indexes, [10]);
+  rows.pop();
+  assert.deepEqual(archivePage(rows, search, { query: 'Mé', page: 1 }).indexes, [0, 2, 4, 6, 8]);
+  assert.deepEqual(archivePage(rows, search, { query: 'nothing' }).indexes, []);
+});
+
+test('Self-checks sharing the same title, time and note still compare every attempt and nested pitch', () => {
+  const a = saved();
+  const b = clone(a), c = clone(a), d = clone(a), e = clone(a);
+  b.project.events[2].notes[0].fret++;
+  c.attempts[0].rating = 'clean';
+  d.range = { max: 3, min: 1 };
+  d.project.events[0].notes[0] = Object.fromEntries(Object.entries(d.project.events[0].notes[0]).reverse());
+  e.project.settings.extra = true;
+  assert.deepEqual(practiceJournal.preview([a], [b, c, d, e, a]), { duplicates: 2, additions: [b, c, e] });
+  assert.equal(practiceJournal.preview([e], [a]).duplicates, 0);
+});
+
+test('Large previews yield, cancel cleanly, and match the synchronous duplicate and validation rules', async () => {
+  const a = saved(), rows = Array.from({ length: 11 }, (_, i) => ({ ...a, finishedAt: i }));
+  const progress = [], text = practiceJournal.archive([...rows, a]);
+  const result = await practiceJournal.previewFile([a], text, () => true, i => progress.push(i));
+  const expected = practiceJournal.preview([a], practiceJournal.readArchive(text));
+  assert.equal(result.duplicates, expected.duplicates);
+  assert.equal(result.count, expected.additions.length);
+  assert.deepEqual(result.first, expected.additions[0]);
+  assert.ok(progress.length > 1);
+  let live = true;
+  assert.equal(await practiceJournal.previewFile([a], text, () => live, () => { live = false; }), undefined);
+  const bad = practiceJournal.archive([...rows, { ...a, attempts: [] }]);
+  await assert.rejects(practiceJournal.previewFile([], bad, () => true, () => {}), /Item 12/);
 });
 
 test('Saved melody review retains exact pitches and original step numbers on a new neck without project data', () => {

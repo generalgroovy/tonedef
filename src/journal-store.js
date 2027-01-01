@@ -39,20 +39,65 @@ function transact(database, table, mode, run) {
   });
 }
 
-// Database keys belong to one browser. Compare the actual record, ignoring
-// key order in JSON objects while retaining event, note and attempt order.
-function recordKey({ id, ...entry }) {
-  return JSON.stringify(entry, (_, value) => value && typeof value === 'object' && !Array.isArray(value)
-    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
-    : value);
+// Keep a consistent IndexedDB snapshot while giving the browser a task
+// boundary between groups of full project snapshots. Do not retain earlier
+// groups when a caller only needs to check for duplicates.
+function scan(store, visit, complete, abort, current = () => true) {
+  const batch = 4;
+  function read(range) {
+    const request = store.getAll(range, batch);
+    request.onsuccess = () => {
+      try {
+        if (!current()) return;
+        const rows = request.result;
+        for (const row of rows) visit(row);
+        if (rows.length === batch) read(IDBKeyRange.lowerBound(rows.at(-1).id, true));
+        else complete();
+      } catch (error) {
+        abort(error);
+      }
+    };
+  }
+  read();
+}
+
+// Database keys belong to one browser. Most sessions have distinct finish
+// times. Only compare full records in the same group, retaining event and
+// note order even if a JSON editor has reordered object properties.
+function sameRecord({ id: aId, ...a }, { id: bId, ...b }) {
+  return sameJSON(a, b);
+}
+function sameJSON(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (!sameJSON(a[i], b[i])) return false;
+    return true;
+  }
+  if (Array.isArray(b)) return false;
+  for (const k of Object.keys(a)) {
+    if (a[k] !== undefined && (!Object.hasOwn(b, k) || !sameJSON(a[k], b[k]))) return false;
+  }
+  for (const k of Object.keys(b)) {
+    if (b[k] !== undefined && (!Object.hasOwn(a, k) || a[k] === undefined)) return false;
+  }
+  return true;
+}
+
+function nextTask() {
+  return globalThis.scheduler?.yield?.() ?? new Promise(resolve => setTimeout(resolve, 0));
 }
 
 export function createJournalStore({ database, table, format, limit, maxBytes, check, decode = check,
-  key = recordKey, fullMessage }) {
+  key, group = key ?? (() => ''), fullMessage }) {
   const write = run => transact(database, table, 'readwrite', run);
 
-  function readArchive(text) {
-    if (new TextEncoder().encode(text).length > maxBytes) throw Error('This file is too large.');
+  function parseArchive(text) {
+    // At most three UTF-8 bytes per UTF-16 code unit. Avoid allocating a
+    // second full copy for ordinary backups while enforcing the byte limit.
+    if (text.length > maxBytes || (text.length * 3 > maxBytes && new TextEncoder().encode(text).length > maxBytes))
+      throw Error('This file is too large.');
     let parsed;
     try { parsed = JSON.parse(text); }
     catch { throw Error('Could not read the file. Choose a ToneDef JSON backup.'); }
@@ -60,42 +105,120 @@ export function createJournalStore({ database, table, format, limit, maxBytes, c
     if (parsed?.format !== format || !Array.isArray(items) || items.length > limit)
       throw Error('Wrong backup type or version. Choose the matching ToneDef export.');
     if (items.length === 0) throw Error('This backup is empty.');
-    return items.map((item, index) => {
-      try {
-        const { id, ...entry } = decode(item);
-        return entry;
-      } catch {
-        throw Error(`Item ${index + 1} could not be read. Nothing was added.`);
-      }
+    return items;
+  }
+  function decodeItem(item, index) {
+    try {
+      const { id, ...entry } = decode(item);
+      return entry;
+    } catch {
+      throw Error(`Item ${index + 1} could not be read. Nothing was added.`);
+    }
+  }
+
+  // A custom key (question sets) already expresses complete identity.
+  // The cheap session key only selects candidates for exact comparison.
+  function collector() {
+    const groups = new Map(), additions = new Set();
+    let total = 0, count = 0;
+    const match = (row, matches) => key ? matches[0] : matches.find(other => sameRecord(row, other));
+    return {
+      incoming(row) {
+        total++;
+        const k = group(row), matches = groups.get(k);
+        if (!matches) groups.set(k, [row]);
+        else if (match(row, matches)) return;
+        else matches.push(row);
+        additions.add(row);
+      },
+      existing(row) {
+        // Damaged records still occupy a slot and remain exportable.
+        count++;
+        try {
+          const matches = groups.get(group(row));
+          if (matches) additions.delete(match(check(row), matches));
+        } catch {}
+      },
+      finish() {
+        if (count + additions.size > limit) throw Error(fullMessage);
+        return { additions: [...additions], duplicates: total - additions.size };
+      },
+    };
+  }
+
+  function checkedRows(incoming) {
+    if (!Array.isArray(incoming) || !incoming.length || incoming.length > limit)
+      throw Error('Choose a valid backup.');
+    return incoming.map(row => {
+      const { id, ...entry } = check(row);
+      return entry;
     });
   }
 
-  function preview(existing, incoming) {
-    if (!Array.isArray(incoming) || !incoming.length || incoming.length > limit)
-      throw Error('Choose a valid backup.');
-    const seen = new Set(), additions = [];
-    for (const row of existing) {
-      // Unreadable local records still occupy a slot and remain exportable.
-      try { seen.add(key(check(row))); } catch {}
-    }
-    for (const row of incoming) {
-      const itemKey = key(check(row));
-      if (seen.has(itemKey)) continue;
-      seen.add(itemKey);
-      const { id, ...entry } = row;
-      additions.push(entry);
-    }
-    if (existing.length + additions.length > limit) throw Error(fullMessage);
-    return { additions, duplicates: incoming.length - additions.length };
+  // Only previewed additions may be written. Recheck capacity and duplicates
+  // against the latest records and keep all insert batches in ONE transaction.
+  function mergeRows(rows) {
+    return write((store, done, abort) => {
+      const result = collector();
+      rows.forEach(result.incoming);
+      scan(store, result.existing, () => {
+        const { additions } = result.finish();
+        let index = 0;
+        function insert() {
+          try {
+            const end = Math.min(index + 4, additions.length);
+            let last;
+            while (index < end) last = store.add(additions[index++]);
+            if (index < additions.length) last.onsuccess = insert;
+            else done(additions.length);
+          } catch (error) {
+            abort(error);
+          }
+        }
+        insert();
+      }, abort);
+    });
   }
 
   return {
-    maxBytes, readArchive, preview,
+    maxBytes,
+    readArchive: text => parseArchive(text).map(decodeItem),
+    preview(existing, incoming) {
+      const result = collector();
+      checkedRows(incoming).forEach(result.incoming);
+      existing.forEach(result.existing);
+      return result.finish();
+    },
+    async previewFile(existing, text, current, progress) {
+      const items = parseArchive(text), result = collector();
+      for (let i = 0; i < existing.length + items.length; i++) {
+        if (i && i % 4 === 0) {
+          progress(i, existing.length + items.length);
+          await nextTask();
+          if (!current()) return;
+        }
+        if (i < items.length) {
+          result.incoming(decodeItem(items[i], i));
+          items[i] = null; // Release the pre-migration snapshot.
+        }
+        else result.existing(existing[i - items.length]);
+      }
+      // Only expose a copy of the first row for the description. The
+      // validated rows remain private so confirmation can reuse them.
+      const { additions, duplicates } = result.finish();
+      return {
+        count: additions.length, duplicates, first: structuredClone(additions[0]),
+        commit: () => mergeRows(additions),
+      };
+    },
     archive: rows => JSON.stringify({ format, [table]: rows }),
-    list() {
-      return transact(database, table, 'readonly', (store, done) => {
-        const all = store.getAll();
-        all.onsuccess = () => done(all.result.reverse().sort((a,b) => b.finishedAt - a.finishedAt));
+    list({ current, inspect } = {}) {
+      return transact(database, table, 'readonly', (store, done, abort) => {
+        const all = [];
+        scan(store, row => {
+          all.push(row);
+          inspect?.(row, all.length);
+        }, () => done(all.reverse().sort((a,b) => b.finishedAt - a.finishedAt)), abort, current);
       });
     },
     save(entry) {
@@ -110,22 +233,8 @@ export function createJournalStore({ database, table, format, limit, maxBytes, c
         };
       });
     },
-    // Only the records shown as new may be added. If another tab saved one
-    // meanwhile, skip it. Recheck capacity and add everything in one transaction.
     merge(incoming) {
-      const rows = structuredClone(incoming);
-      return write((store, done, abort) => {
-        const all = store.getAll();
-        all.onsuccess = () => {
-          try {
-            const { additions } = preview(all.result, rows);
-            for (const entry of additions) store.add(entry);
-            done(additions.length);
-          } catch (error) {
-            abort(error);
-          }
-        };
-      });
+      return mergeRows(structuredClone(checkedRows(incoming)));
     },
     remove(ids) {
       // Clear only the entries the user saw. Preserve newer saves in other tabs.

@@ -11,6 +11,21 @@
 .archive-tools .archive-preview .button-row { margin-bottom: 0; }
 .archive-preview:focus { outline: 2px solid var(--focus); outline-offset: 2px; }
 .practice-history .archive-success { color: var(--accent); }
+.archive-pages {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 10px;
+  scroll-margin-block: 14px;
+}
+.archive-pages [role="status"] { font-size: .9rem; text-align: center; flex: 1 1 5.5rem; }
+.archive-pages [role="status"]:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.practice-history [data-more] { width: 100%; margin: 6px 0 16px; }
+.practice-history [data-more][hidden] { display: none; }
+.practice-history input[type="search"] { min-height: 44px; font-size: 1rem; min-width: 0; }
+.practice-history input[type="search"]::-webkit-search-cancel-button { cursor: pointer; }
 #questions-clear, .session-card [data-remove-set] { color: #ffbfa7; }
 #recall-saved, #recall-start, #recall-return { min-height: 44px; margin-block: 2px; }
 .recall-menu { display: flex; flex-wrap: wrap; gap: 6px; }

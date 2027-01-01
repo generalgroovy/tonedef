@@ -1,13 +1,14 @@
-import { checkSession, finishSession, practiceJournal, resumeSession, reviewTargets, NOTE_LIMIT, SESSION_LIMIT } from './practice-journal.js';
+import { checkSession, finishSession, reviewIdentity, practiceJournal, resumeSession, reviewTargets, NOTE_LIMIT, SESSION_LIMIT } from './practice-journal.js';
 import { passageLabel } from './focused-practice.js';
 import { projectJSON } from './project-storage.js';
 import { download, esc } from './ui.js';
-import { backupTools, connectBackup } from './archive-view.js';
+import { backupTools, browseArchive, connectBackup } from './archive-view.js';
 
 const title = entry => esc(entry.project.title || 'Untitled');
 const scope = entry => passageLabel(entry.range, entry.project.events.length);
 const elapsed = seconds => `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 const formatDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const searchText = entry => `${entry.project.title || 'Untitled'} ${entry.note} ${scope(entry)}`;
 function results({ attempts }) {
   const clean = attempts.filter(a => a.rating === 'clean').length;
   return `${clean} clean · ${attempts.length - clean} marked “Needs work”`;
@@ -45,7 +46,7 @@ function reviewCard(targets) {
     ${entry.note ? `<p class="session-note">${esc(entry.note)}</p>` : ''}
     <button class="primary" id="history-review">Review at ${tempo} bpm</button>
     ${targets.length > 1 ? `<details><summary>More to revisit (${targets.length - 1})</summary>
-      ${targets.slice(1).map(({entry, tempo}, i) => `<button data-review="${i+1}">${title(entry)} · ${scope(entry)} · ${tempo} bpm</button>`).join('')}
+      <div id="history-revisits"></div>
     </details>` : ''}
   </section>`;
 }
@@ -95,14 +96,20 @@ export function createPracticeHistory({ openModal, notify, resume }) {
     button.focus();
   }
 
-  async function history(message = '') {
+  async function history(message = '', state = {}) {
     const modal = openModal(`<h2>Practice history</h2><div class="practice-history" aria-busy="true">
       <p role="status">Reading this browser’s history…</p></div>`);
     const body = modal.querySelector('.practice-history');
     const current = () => body.isConnected && modal.open;
+    const identities = new Map(), progress = body.querySelector('[role=status]');
     let list;
     try {
-      list = await practiceJournal.list();
+      list = await practiceJournal.list({ current, inspect(entry, count) {
+        try {
+          identities.set(entry, reviewIdentity(checkSession(entry)));
+        } catch { /* Preserve unreadable rows for export. */ }
+        if (count % 20 === 0) progress.textContent = `Reading history… ${count} checks`;
+      } });
     } catch (error) {
       if (current()) {
         body.removeAttribute('aria-busy');
@@ -112,10 +119,9 @@ export function createPracticeHistory({ openModal, notify, resume }) {
     }
     if (!current()) return;
     body.removeAttribute('aria-busy');
-    const entries = list.filter(entry => {
-      try { checkSession(entry); return true; } catch { return false; }
-    });
-    const targets = reviewTargets(entries);
+    const entries = list.filter(entry => identities.has(entry));
+    const targets = reviewTargets(entries, entry => identities.get(entry));
+    identities.clear();
     const passes = entries.reduce((sum, entry) => sum + entry.attempts.length, 0);
     const tools = backupTools('history', 'history', list.length);
     body.innerHTML = !list.length ? `
@@ -127,18 +133,29 @@ export function createPracticeHistory({ openModal, notify, resume }) {
       <p>Reopening loads the saved pattern and passage. Undo restores your current project.</p>
       ${tools}
       ${entries.length === list.length ? '' : '<p role="alert">Some entries are unreadable. Export history to recover their original data.</p>'}
-      <p>Restore history adds missing checks. To edit a single pattern elsewhere, use Project JSON.</p>
-      ${entries.map(sessionCard).join('')}
+      <div id="history-entries"></div>
       <button data-action="close-modal">Done</button>`;
+
+    if (entries.length) browseArchive(body.querySelector('#history-entries'), {
+      entries, card: sessionCard, label: 'Find a title or note', search: searchText, state,
+    });
+    const revisits = body.querySelector('#history-revisits');
+    if (revisits) revisits.parentElement.addEventListener('toggle', () => {
+      browseArchive(revisits, {
+        entries: targets.slice(1), label: 'Find a title or tempo',
+        search: ({ entry, tempo }) => `${searchText(entry)} ${tempo} bpm`,
+        card: ({ entry, tempo }, i) => `<button data-review="${i + 1}">${title(entry)} · ${scope(entry)} · ${tempo} bpm</button>`,
+      });
+    }, { once: true });
 
     connectBackup({
       id: 'history', body, store: practiceJournal, list, current, refresh: history,
-      describe: rows => `First check · ${rows[0].project.title || 'Untitled'} · ${formatDate.format(rows[0].finishedAt)}.`,
+      describe: first => `First check · ${first.project.title || 'Untitled'} · ${formatDate.format(first.finishedAt)}.`,
     });
 
     body.onclick = async event => {
       const button = event.target.closest('button');
-      if (!button || body.hasAttribute('aria-busy')) return;
+      if (!button || !current() || body.hasAttribute('aria-busy')) return;
       const { review, resume: index, backup, remove } = button.dataset;
       try {
         if (backup !== undefined) return download('tonedef-project.json', projectJSON(entries[backup].project, true), 'application/json');
@@ -149,10 +166,10 @@ export function createPracticeHistory({ openModal, notify, resume }) {
         if (index !== undefined) return resume(resumeSession(entries[index]));
         const all = button.id === 'history-clear';
         if (!all && remove === undefined) return;
-        if (!window.confirm(all ? 'Delete all displayed self-checks, including saved notes and snapshots? Your open project and named copies will stay unchanged.' : 'Delete this saved self-check? Your open project will stay unchanged.')) return;
+        if (!window.confirm(all ? `Delete all ${list.length} self-checks across every page, including saved notes and patterns? Your open project and named copies will stay unchanged.` : 'Delete this saved self-check? Your open project will stay unchanged.')) return;
         body.setAttribute('aria-busy', 'true');
         await practiceJournal.remove(all ? list.map(e => e.id) : [Number(remove)]);
-        if (current()) history();
+        if (current()) history(all ? '' : 'Self-check removed.', all ? {} : state);
       } catch (error) {
         if (!current()) return;
         body.removeAttribute('aria-busy');

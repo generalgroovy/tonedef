@@ -2,10 +2,10 @@ import { isBassTuning } from './timbre.js';
 
 // These are optional teaching constraints, not measurements of a player's hand.
 // A high-position shape can fit even when the same number of low frets cannot.
-export function handLimits(settings, { compact = false, noBarres = false } = {}) {
+export function handLimits(settings, { compact = false, noBarres = false, scale, maxWidth } = {}) {
   return {
-    scale: isBassTuning(settings) ? 864 : 648,
-    maxWidth: compact ? 72 : 105,
+    scale: scale ?? (isBassTuning(settings) ? 864 : 648),
+    maxWidth: compact ? 72 : maxWidth ?? 105,
     maxGaps: compact ? 3 : 4,
     noBarres,
   };
@@ -14,6 +14,14 @@ export function handLimits(settings, { compact = false, noBarres = false } = {})
 // Physical distance between fret wires in 12-tone equal temperament.
 export const fretDistance = (low, high, scale) =>
   scale * (2 ** (-low / 12) - 2 ** (-high / 12));
+
+// A fret at the capo is an effective open and cannot extend the stretch.
+export function heldSpan(notes, capo, scale) {
+  const frets = notes.filter(n => n.fret > capo).map(n => n.fret);
+  if (!frets.length) return null;
+  const low = Math.min(...frets), high = Math.max(...frets);
+  return { low, high, gaps: high - low, width: fretDistance(low, high, scale) };
+}
 
 const inReach = (low, high, limits) => high - low <= limits.maxGaps &&
   fretDistance(low, high, limits.scale) <= limits.maxWidth;
@@ -64,14 +72,14 @@ export function fitsHand(notes, capo, limits) {
   }
   if (count < 2) return true;
   if (!inReach(low, high, limits)) return false;
-  return count <= 4 || !placements(notes, capo, limits).next().done;
+  return count <= 4 || (!limits.noBarres && !placements(notes, capo, limits).next().done);
 }
 
 function shapes(notes, capo, limits) {
-  const frets = notes.filter(n => n.fret > capo).map(n => n.fret);
-  if (!frets.length) return { fingers: [], width: 0 };
-  const low = Math.min(...frets), high = Math.max(...frets);
-  const width = Math.round(fretDistance(low, high, limits.scale));
+  const span = heldSpan(notes, capo, limits.scale);
+  if (!span) return { fingers: [], width: 0 };
+  const { low, high } = span;
+  const width = Math.round(span.width);
   if (!inReach(low, high, limits)) return { fingers: [], width, reason: 'reach' };
 
   const choices = new Map();
@@ -94,7 +102,11 @@ function shapes(notes, capo, limits) {
     if (!choices.has(anchor) || cost < choices.get(anchor).cost)
       choices.set(anchor, { anchor, cost, fingers });
   }
-  if (!choices.size) return { fingers: [], width, reason: limits.noBarres ? 'barre' : 'shape' };
+  if (!choices.size) {
+    // Only blame the no-barres preference when relaxing it actually helps.
+    const barre = limits.noBarres && fitsHand(notes, capo, { ...limits, noBarres: false });
+    return { fingers: [], width, reason: barre ? 'barre' : 'shape' };
+  }
   return { width, choices };
 }
 

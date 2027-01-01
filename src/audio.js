@@ -76,7 +76,8 @@ const outputLevel = (settings, count = 1) =>
   (settings.volume / 100) * 0.22 / Math.sqrt(Math.max(1, count));
 
 export class Player {
-  constructor(onStep = () => {}, onStop = () => {}) {
+  constructor(onStep = () => {}, onStop = () => {}, onInterrupt = () => {}) {
+    this.onInterrupt = onInterrupt;
     this.onStep = onStep;
     this.onStop = onStop;
     this.context = null;
@@ -86,8 +87,24 @@ export class Player {
     this.revision = 0;
   }
   async ready() {
-    this.context ??= new AudioContext();
-    if (this.context.state === "suspended") await this.context.resume();
+    if (!this.context || this.context.state === 'closed') {
+      const ctx = this.context = new AudioContext();
+      ctx.onstatechange = () => {
+        if (ctx !== this.context || ctx.state === 'running' || (!this.running && !this.voices.size)) return;
+        // Interrupted contexts can resume on their own. Retire queued work
+        // now so it cannot start unexpectedly after a call or app switch.
+        this.stop();
+        this.onInterrupt();
+      };
+    }
+    const ctx = this.context, revision = this.revision;
+    try {
+      if (ctx.state === 'suspended' || ctx.state === 'interrupted') await ctx.resume();
+    } catch (error) {
+      if (revision !== this.revision) return;
+      throw error;
+    }
+    if (revision === this.revision && ctx.state !== 'running') throw Error('Audio paused. Tap Play when ready.');
   }
   voice(midi, start, duration, volume, wave = "guitar", held = false, stroke) {
     if (volume <= 0 || duration <= 0) return;
@@ -142,13 +159,13 @@ export class Player {
       },
     };
   }
-  async hold(midi, settings) {
-    this.stop();
+  async hold(midi, settings, simultaneous = false) {
+    if (!simultaneous) this.stop();
     const revision = this.revision;
     await this.ready();
     if (revision !== this.revision) return;
     return this.voice(midi, this.context.currentTime + 0.005, 20,
-      outputLevel(settings), instrument(settings), true, settings.picking);
+      outputLevel(settings, simultaneous ? 2 : 1), instrument(settings), true, settings.picking);
   }
   async audition(midis, settings) {
     const revision = this.revision;

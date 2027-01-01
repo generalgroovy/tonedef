@@ -33,7 +33,7 @@ test('Simultaneous natural and altered pitches are explicit regardless of string
   const p = study(96, 96);
   p.events[0].kind = 'chord';
   p.events[0].notes.push({ ...createNote('s0', 9), spelling: 'C#3' });
-  const natural = 'M-3.5 -10H-2V-4';
+  const natural = 'data-accidental="♮"';
   for (const reverse of [false, true]) {
     if (reverse) p.events[0].notes.reverse();
     const { svg } = staffLayout(scorePlan(p));
@@ -49,7 +49,7 @@ test('Tied notes cross measures without retriggering. Rests cross as silence. Co
   const plan = scorePlan(p);
   assert.deepEqual(plan.events.map(e => [e.bar, e.pulse, e.offset]), [[1,1,0],[1,2,48],[2,1,96]]);
   assert.deepEqual(plan.events[1].fragments.map(f => [f.ticks,f.tieIn,f.tieOut]), [[96,false,true],[96,true,false]]);
-  assert.equal(plan.events[2].fragments.length, 2);
+  assert.deepEqual(plan.events[2].fragments.map(f => f.ticks), [48, 144, 144, 48]);
   assert.ok(plan.events[2].fragments.every(f => !f.tieIn && !f.tieOut));
   assert.deepEqual(p, before);
 });

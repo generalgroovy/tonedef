@@ -2,7 +2,7 @@ import { MAX_EVENTS, SCHEMA, stringNumber } from './model.js';
 import { mod, parseNote, pretty, tonicName } from './theory.js';
 import { judgeRecall, recallPositions } from './recall-round.js';
 import { createJournalStore } from './journal-store.js';
-import { backupTools, connectBackup } from './archive-view.js';
+import { backupTools, browseArchive, connectBackup } from './archive-view.js';
 import { esc } from './ui.js';
 
 export const exercises = { notes: 'Find notes', intervals: 'Find intervals', ear: 'Match by ear', melody: 'Recall melody' };
@@ -88,7 +88,23 @@ function describe(entry) {
   return `${exercises[entry.kind]} · ${pretty(tonicName(entry.key))} home · ${when}`;
 }
 
-export async function savedQuestions(openModal, settings, start, message = '') {
+function scope(entry) {
+  return entry.string ? 'String ' + entry.string : entry.kind === 'melody' ? 'Exact pitches' : 'Any enabled string';
+}
+function questionCard(entry, i) {
+  const label = esc(describe(entry));
+  const count = entry.questions.length;
+  return `<article class="session-card">
+    <h3>${label}</h3>
+    <p>${count} ${count === 1 ? 'question' : 'questions'} · ${scope(entry)}</p>
+    <div class="button-row">
+      <button data-start-set="${i}" aria-label="Practise ${label}">Practise</button>
+      <button data-remove-set="${i}" aria-label="Delete ${label}">Delete</button>
+    </div>
+  </article>`;
+}
+
+export async function savedQuestions(openModal, settings, start, message = '', state = {}) {
   const modal = openModal(`<h2>Saved questions</h2><div class="practice-history" aria-busy="true">
     <p role="status">Looking for saved questions…</p></div>`);
   const body = modal.querySelector('.practice-history');
@@ -96,7 +112,7 @@ export async function savedQuestions(openModal, settings, start, message = '') {
   const refresh = text => savedQuestions(openModal, settings, start, text);
   let list;
   try {
-    list = await questionStore.list();
+    list = await questionStore.list({ current });
   } catch {
     if (current()) {
       body.removeAttribute('aria-busy');
@@ -114,21 +130,13 @@ export async function savedQuestions(openModal, settings, start, message = '') {
       : 'No saved questions yet. After a round, choose Save missed to practise tricky notes later.'}</p>
     ${backupTools('questions', 'questions', list.length)}
     ${valid.length !== list.length ? '<p role="alert">Some sets are unreadable. Export questions to keep the original data.</p>' : ''}
-    ${valid.map((entry, i) => {
-      const label = esc(describe(entry));
-      const count = entry.questions.length;
-      const scope = entry.string ? 'String ' + entry.string : entry.kind === 'melody' ? 'Exact pitches' : 'Any enabled string';
-      return `<article class="session-card">
-        <h3>${label}</h3>
-        <p>${count} ${count === 1 ? 'question' : 'questions'} · ${scope}</p>
-        <div class="button-row">
-          <button data-start-set="${i}" aria-label="Practise ${label}">Practise</button>
-          <button data-remove-set="${i}" aria-label="Delete ${label}">Delete</button>
-        </div>
-      </article>`;
-    }).join('')}
+    <div id="questions-entries"></div>
     <button data-action="close-modal">Done</button>`;
-  connectBackup({ id: 'questions', body, store: questionStore, list, current, refresh, describe: rows => describe(rows[0]) + '.' });
+  browseArchive(body.querySelector('#questions-entries'), {
+    entries: valid, card: questionCard, label: 'Find an exercise or string', state,
+    search: entry => `${describe(entry)} ${scope(entry)}`,
+  });
+  connectBackup({ id: 'questions', body, store: questionStore, list, current, refresh, describe: first => describe(first) + '.' });
   body.onclick = async event => {
     const button = event.target.closest('button');
     if (!button || !current() || body.hasAttribute('aria-busy')) return;
@@ -143,10 +151,10 @@ export async function savedQuestions(openModal, settings, start, message = '') {
         start(entry, review);
         return;
       }
-      if (!window.confirm(all ? 'Delete all displayed question sets?' : 'Delete this set of questions?')) return;
+      if (!window.confirm(all ? `Delete all ${list.length} saved sets across every page?` : 'Delete this set of questions?')) return;
       body.setAttribute('aria-busy', 'true');
       await questionStore.remove(all ? list.map(e => e.id) : [valid[removeSet].id]);
-      if (current()) refresh('Questions removed.');
+      if (current()) savedQuestions(openModal, settings, start, 'Questions removed.', all ? {} : state);
     } catch (error) {
       if (!current()) return;
       body.removeAttribute('aria-busy');

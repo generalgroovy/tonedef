@@ -45,9 +45,10 @@ import { noteLegend } from './note-state.js';
 import { createFretboard } from './fretboard.js';
 import { createRecall } from './recall.js';
 import { Player, playbackPlan } from "./audio.js";
+import { checkNote } from './check-note.js';
 import { EXERCISE_RECIPES, PRACTICE_GOALS, matchingExercise, SEQUENCE_PATTERNS, RHYTHM_PATTERNS, applyExerciseRecipe } from "./exercises.js";
 import { createGeneration } from './generation.js';
-import { mountNotation, followScore } from './notation.js';
+import { followScore, mountNotation, syncScoreSelection } from './notation.js';
 import { createPracticeCoach } from './practice-coach.js';
 import { createPracticeHistory } from './practice-history.js';
 import { previewFingering } from './fingering-view.js';
@@ -79,6 +80,7 @@ let learningTopic = 'notes';
 let learningDegree = 0, learningFirst = null, learningLast = null, learningContext = '';
 let lessonKind = 'scale';
 let heardPitch = null;
+let lessonString = '';
 let lessonPitches = [];
 let lastRenderedWorkspace = null;
 let lastRenderedSurface = null;
@@ -108,8 +110,9 @@ function updateLessonButton() {
   const pair = document.getElementById('learn-pair-play');
   if (pair) { pair.textContent = lessonPlayer.running && lessonKind === 'pair' ? '■ Stop pair' : 'Hear pair'; pair.setAttribute('aria-pressed',String(lessonPlayer.running && lessonKind === 'pair')); }
 }
-function explainAttack(midi) {
+function explainAttack(midi, stringId = '') {
   if (workspaceMode() !== 'learn' || recall.active() || !Number.isInteger(midi)) return;
+  lessonString = stringId;
   if (['steps','intervals'].includes(learningTopic)) {
     if (learningFirst === null) learningFirst = midi; else learningLast = midi;
   } else { learningFirst = midi; learningLast = null; }
@@ -137,7 +140,7 @@ function findHomeNote() {
   player.stop(); lessonPlayer.stop(); expression.stop();
   player.audition([midi], s).catch(e => notify(e.message, true));
   showHeardPitch(midi);
-  explainAttack(midi);
+  explainAttack(midi, stringId);
   node.classList.add('learn-target');
   const where = fret === s.capo ? (s.capo ? 'at the capo' : 'open string') : 'fret ' + fret;
   const message = $('#learning-feedback p');
@@ -207,6 +210,7 @@ const player = new Player(
     $("#playButton")?.setAttribute("aria-pressed", "false");
     if ($("#playButton")) $("#playButton").textContent = playLabel();
   },
+  () => notify('Audio paused. Press Play to start again.'),
 );
 const project = () => history.project;
 const handleProjectAction = createProjects({ project, projectStorage, commit, openModal, notify, attempt });
@@ -220,9 +224,10 @@ const lessonPlayer = new Player(id => {
 }, updateLessonButton);
 const expression = installExpression({
   settings: () => simpleWorkspace() ? {...project().settings,audition:true} : project().settings, tool: activeTool, blocked: () => player.running,
+  allowChord: () => simpleWorkspace() && !recall.active(),
   describe: midi => pretty(spellPitch(midi, project().settings)),
   error: message => notify("Note audio: " + message, true), hideHelp,
-  simple: simpleWorkspace, onAttack: (midi, stringId) => { explainAttack(midi); recall.answer(midi, stringId); }, onPitch: showHeardPitch, beforeStart: () => lessonPlayer.stop(),
+  simple: simpleWorkspace, onAttack: (midi, stringId) => { explainAttack(midi, stringId); recall.answer(midi, stringId); }, onPitch: showHeardPitch, beforeStart: () => lessonPlayer.stop(),
 });
 window.addEventListener('blur', () => lessonPlayer.stop());
 document.addEventListener('visibilitychange', () => { if (document.hidden) lessonPlayer.stop(); });
@@ -367,7 +372,7 @@ function navigateHistory(action) {
   persist();
   render();
 }
-function commit(next, message, practiceRange) {
+function commit(next, message, practiceRange, update = render) {
   const started = performance.now();
   player.stop();
   const previousRange = practiceFocus.range();
@@ -376,9 +381,45 @@ function commit(next, message, practiceRange) {
   if (practiceRange) practiceFocus.restore(practiceRange);
   saveAllowed = true;
   const saved = persist();
-  render();
+  update();
   $("#app").dataset.editMs = (performance.now() - started).toFixed(2);
   if (message && saved) notify(message);
+}
+// Preserve the regular validation, history and storage path. Selecting a
+// Practice step changes just the guide, highlighting and edit controls.
+function selectStep(index, fromCard) {
+  const song = project(), step = song.events[index];
+  if (!step) return;
+  const next = { ...song, selectedId: step.id };
+  if (fromCard) next.settings = { ...song.settings, append: false,
+    editorMode: step.kind === 'rest' ? song.settings.editorMode : step.kind };
+  const inPlace = workspaceMode() === 'practice' && !instrumentOpen() && !recall.active() &&
+    !generation.busy && !$('#practice-error,.practice-result') && current() &&
+    next.settings.editorMode === song.settings.editorMode && next.settings.append === song.settings.append;
+  if (!inPlace) return commit(next);
+  const control = document.activeElement?.id;
+  expression.stop();
+  lessonPlayer.stop();
+  commit(next, '', null, () => {
+    const old = $('.timeline .event-card.active');
+    old?.classList.remove('active');
+    old?.setAttribute('aria-pressed', 'false');
+    const card = document.getElementById('simple-event-' + index);
+    card.classList.add('active');
+    card.setAttribute('aria-pressed','true');
+    const keep = $('.simple-pattern-actions [data-action="lock-event"]');
+    keep.setAttribute('aria-pressed', String(step.locked));
+    keep.textContent = step.locked ? 'Release step' : 'Keep step';
+    $('[data-action="undo"]').disabled = false;
+    $('[data-action="redo"]').disabled = true;
+    refreshPlayingBoard();
+    updatePracticePlayback();
+    if ($('#pattern-notation')?.open) syncScoreSelection(project());
+    if (control === 'step-next' || control === 'step-previous') {
+      const button = document.getElementById(control);
+      (button.disabled ? $('#step-hear') : button).focus({preventScroll:true});
+    }
+  });
 }
 function attempt(fn) {
   try {
@@ -753,8 +794,20 @@ function render() {
   const active = document.activeElement, activeAction = active?.dataset?.action, activeKind = active?.dataset?.kind, activeDelta = active?.dataset?.delta, activeEvent = active?.dataset?.event, activeEventField = active?.dataset?.eventField, activeId = active?.id, activePos = active?.dataset?.pos;
   const scrolls = [...document.querySelectorAll('.board-scroll,.matrix-scroll,.timeline')].map((el) => [el.className, el.scrollLeft, el.scrollTop]);
   const p = project(), s = p.settings, e = current();
-  const reference = referenceName();
-  $("#app").innerHTML = `<header class="topbar"><a class="brand" href="./" aria-label="td · ToneDef home" ${hint("ToneDef · guitar and bass workspace by GeneralGroovy")}><span class="brand-icon" aria-hidden="true">t<span>d</span></span></a><div class="project-title"><input id="project-title" aria-label="Project name" maxlength="120" value="${esc(p.title)}"></div><div class="header-actions"><button data-action="undo" ${!history.past.length ? "disabled" : ""} aria-label="Undo" ${hint("Undo · Ctrl/Command+Z")}>Undo</button><button data-action="redo" ${!history.future.length ? "disabled" : ""} aria-label="Redo" ${hint("Redo · Ctrl/Command+Shift+Z")}>Redo</button><button id="playButton" class="primary" data-action="play" aria-pressed="${player.running}">${playLabel()}</button><button data-action="stop" aria-label="Stop playback">■ Stop</button><button data-action="projects">Projects</button><button data-action="settings" ${hint("Instrument, generation, rhythm, sound and display settings.")}>Settings</button><button class="help-trigger" data-action="help" aria-label="Help and keyboard shortcuts">?</button></div></header><main><section class="context-bar" aria-label="Key and interval reference"><div class="context-fields">${field("tonic")}${collectionControl()}</div><div class="key-tones" aria-label="Current key tones">${pcsFor(s.keyMask).map((pc) => `<button data-key-pc="${pc}" data-pc="${pc}" title="Remove ${pretty(TONICS[pc])} from key" style="--note-color:${s[`color${mod(pc - s.tonic)}`]}">${pretty(spellPitch(60 + pc, s).replace(/\d+$/, ""))}</button>`).join("") || "<span>No key tones</span>"}${!(s.keyMask & (1 << s.tonic)) ? '<span class="warning-text">Tonic outside collection</span>' : ""}</div><div class="reference-row">${field("colorReference")}<span class="reference-readout">${esc(reference)}</span></div></section><div class="workspace">${exercisePanel()}<section class="panel fretboard-panel"><h1 class="sr-only">Fretboard</h1><div class="board-bar"><div class="segmented" aria-label="Editor mode"><button id="mode-chord" data-mode="chord" aria-pressed="${editorMode() === "chord"}">Chord</button><button id="mode-melody" data-mode="melody" aria-pressed="${editorMode() === "melody"}">Melody</button></div><div class="segmented small" aria-label="Fretboard tool"><button id="tool-notes" data-tool="notes" aria-pressed="${tool === "notes"}" ${hint("Click a fret to edit a note. Chord mode keeps one note per string; another click removes it.")}>Edit notes</button><button id="tool-explore" data-tool="explore" aria-pressed="${tool === "explore"}" ${hint("Play without changing the pattern. Hold and drag horizontally to slide or vertically to bend. Keyboard: hold Space/Enter, then arrows; release to stop.")}>Explore</button><button id="tool-key" data-tool="key" aria-pressed="${tool === "key"}" ${hint("Edit the pitch-class collection without changing notes. Right-click / Shift+F10 also edits the key.")}>Edit key</button></div><label class="hear-toggle"><input type="checkbox" data-setting="audition" ${s.audition ? "checked" : ""}> Hear clicks</label>${randomBox("audition")}${editorMode() === "melody" ? field("append", "Append") : ""}<button id="half-step-labels" data-action="half-step-labels" aria-pressed="${halfStepLabels}" ${hint("Show numeric half-step distances on the fretboard, relative to the selected Reference. Tonic and chord-root values are modulo 12; a pinned MIDI reference gives signed distances including octaves.")}>½ steps</button><span class="board-context">${e?.locked ? "▣ Locked · " : ""}${esc(e ? nameOf(e) : "—")}${halfStepLabels ? s.colorReference === "pinned" ? " · signed ½ steps" : " · mod 12" : ""}</span>${help("Fretboard", "Arrow keys move; Enter or Space toggles a note; Shift+F10 changes key membership. Small neutral discs are outside the key; rings are key tones; filled squares are pattern positions; a white ring marks the current step. A small home dot marks the tonic. Dashed filled squares are pattern notes outside the key. × marks a muted string. The chosen reference determines interval colors. Lines connect chord positions across physical strings; dashed spans cross muted strings. They do not indicate barres or voice leading.")}</div><div class="fretboard-guide"><output id="expression-readout" aria-live="off"></output><details class="gesture-help"><summary>Info</summary><p>Hold a note and move sideways to slide along its string; move vertically to bend up to two semitones. 100 cents = one semitone. The first movement chooses the gesture. Release to stop; Escape cancels. Enable Hear clicks for sound. Use the scrollbar below the neck to pan on touch.</p><p>Explore keyboard: hold Space or Enter and use ← → to slide by a fret, ↑ ↓ to raise or release a bend in quarter-semitone steps. Arrow keys alone move focus. In Edit, Enter or Space toggles a note. Right-click / Shift+F10 edits the key.</p><p><strong>Filled squares = positions used in your pattern.</strong> A white ring marks the current step. Medium rings = key tones. Small neutral discs = outside the key. A home dot marks the tonic. Dashed filled squares are pattern notes outside the key. Colors show intervals from the selected Reference; the numbered legend below explains them.</p></details></div>${fretboard.view()}${noteLegend(p)}${simpleWorkspace() ? recall.view() : ''}<div class="neck-navigation" hidden><button data-neck-pan="-1" aria-label="Scroll fretboard left">←</button><span role="status" aria-atomic="true"></span><button data-neck-pan="1" aria-label="Scroll fretboard right">→</button></div><div class="interval-legend" aria-label="Interval color key in half steps"><span class="unit">½ steps</span>${INTERVALS.map((name, i) => `<span class="interval-key" style="--note-color:${s[`color${i}`]}" ${hint(`${i} half steps · ${name}. Interval color is repeated each octave.`)} tabindex="0"><i></i><b>${i}</b><small>${name}</small></span>`).join("")}</div></section>${timeline()}<div class="theory-row">${inspector()}${toolsPanel()}${intervalWorkspace(intervalContext(p), s, intervalPair)}${transition()}</div></div>${settings()}<footer><span ${hint("Twelve-tone equal temperament; A4 = 440 Hz. Frequency ratio for n half steps is 2^(n/12).")} tabindex="0">12-TET · A4 440 Hz</span><button data-action="export-json" ${hint("Export your project as JSON. Projects otherwise stay in this browser.")}>Backup ↗</button></footer></main><dialog id="modal"></dialog>`;
+  // Simple workspaces have their own panels. Do not construct Studio's
+  // hidden analysis, wheels, matrix or settings only to throw them away.
+  const simple = simpleWorkspace();
+  const contextBar = simple ? '' : `<section class="context-bar" aria-label="Key and interval reference"><div class="context-fields">${field("tonic")}${collectionControl()}</div><div class="key-tones" aria-label="Current key tones">${pcsFor(s.keyMask).map((pc) => `<button data-key-pc="${pc}" data-pc="${pc}" title="Remove ${pretty(TONICS[pc])} from key" style="--note-color:${s[`color${mod(pc - s.tonic)}`]}">${pretty(spellPitch(60 + pc, s).replace(/\d+$/, ""))}</button>`).join("") || "<span>No key tones</span>"}${!(s.keyMask & (1 << s.tonic)) ? '<span class="warning-text">Tonic outside collection</span>' : ""}</div><div class="reference-row">${field("colorReference")}<span class="reference-readout">${esc(referenceName())}</span></div></section>`;
+  const studioTools = simple ? '' : `<div class="segmented" aria-label="Editor mode"><button id="mode-chord" data-mode="chord" aria-pressed="${editorMode() === "chord"}">Chord</button><button id="mode-melody" data-mode="melody" aria-pressed="${editorMode() === "melody"}">Melody</button></div><div class="segmented small" aria-label="Fretboard tool"><button id="tool-notes" data-tool="notes" aria-pressed="${tool === "notes"}" ${hint("Click a fret to edit a note. Chord mode keeps one note per string; another click removes it.")}>Edit notes</button><button id="tool-explore" data-tool="explore" aria-pressed="${tool === "explore"}" ${hint("Play without changing the pattern. Hold and drag horizontally to slide or vertically to bend. Keyboard: hold Space/Enter, then arrows; release to stop.")}>Explore</button><button id="tool-key" data-tool="key" aria-pressed="${tool === "key"}" ${hint("Edit the pitch-class collection without changing notes. Right-click / Shift+F10 also edits the key.")}>Edit key</button></div><label class="hear-toggle"><input type="checkbox" data-setting="audition" ${s.audition ? "checked" : ""}> Hear clicks</label>${randomBox("audition")}${editorMode() === "melody" ? field("append", "Append") : ""}<button id="half-step-labels" data-action="half-step-labels" aria-pressed="${halfStepLabels}" ${hint("Show numeric half-step distances on the fretboard, relative to the selected Reference. Tonic and chord-root values are modulo 12; a pinned MIDI reference gives signed distances including octaves.")}>½ steps</button><span class="board-context">${e?.locked ? "▣ Locked · " : ""}${esc(e ? nameOf(e) : "—")}${halfStepLabels ? s.colorReference === "pinned" ? " · signed ½ steps" : " · mod 12" : ""}</span>${help("Fretboard", "Arrow keys move; Enter or Space toggles a note; Shift+F10 changes key membership. Small neutral discs are outside the key; rings are key tones; filled squares are pattern positions; a white ring marks the current step. A small home dot marks the tonic. Dashed filled squares are pattern notes outside the key. × marks a muted string. The chosen reference determines interval colors. Lines connect chord positions across physical strings; dashed spans cross muted strings. They do not indicate barres or voice leading.")}`;
+  const gestureHelp = simple ? '' : `<details class="gesture-help"><summary>Info</summary><p>Hold a note and move sideways to slide along its string; move vertically to bend up to two semitones. 100 cents = one semitone. The first movement chooses the gesture. Release to stop; Escape cancels. Enable Hear clicks for sound. Use the scrollbar below the neck to pan on touch.</p><p>Explore keyboard: hold Space or Enter and use ← → to slide by a fret, ↑ ↓ to raise or release a bend in quarter-semitone steps. Arrow keys alone move focus. In Edit, Enter or Space toggles a note. Right-click / Shift+F10 edits the key.</p><p><strong>Filled squares = positions used in your pattern.</strong> A white ring marks the current step. Medium rings = key tones. Small neutral discs = outside the key. A home dot marks the tonic. Dashed filled squares are pattern notes outside the key. Colors show intervals from the selected Reference; the numbered legend below explains them.</p></details>`;
+  const intervalLegend = simple ? '' : `<div class="interval-legend" aria-label="Interval color key in half steps"><span class="unit">½ steps</span>${INTERVALS.map((name, i) => `<span class="interval-key" style="--note-color:${s[`color${i}`]}" ${hint(`${i} half steps · ${name}. Interval color is repeated each octave.`)} tabindex="0"><i></i><b>${i}</b><small>${name}</small></span>`).join("")}</div>`;
+  const theoryPanels = simple ? '' : `<div class="theory-row">${inspector()}${toolsPanel()}${intervalWorkspace(intervalContext(p), s, intervalPair)}${transition()}</div>`;
+  $("#app").innerHTML = `<header class="topbar"><a class="brand" href="./" aria-label="td · ToneDef home" ${hint("ToneDef · guitar and bass workspace by GeneralGroovy")}><span class="brand-icon" aria-hidden="true">t<span>d</span></span></a><div class="project-title"><input id="project-title" aria-label="Project name" maxlength="120" value="${esc(p.title)}"></div><div class="header-actions"><button data-action="undo" ${!history.past.length ? "disabled" : ""} aria-label="Undo" ${hint("Undo · Ctrl/Command+Z")}>Undo</button><button data-action="redo" ${!history.future.length ? "disabled" : ""} aria-label="Redo" ${hint("Redo · Ctrl/Command+Shift+Z")}>Redo</button><button id="playButton" class="primary" data-action="play" aria-pressed="${player.running}">${playLabel()}</button><button data-action="stop" aria-label="Stop playback">■ Stop</button><button data-action="projects">Projects</button><button data-action="settings" ${hint("Instrument, generation, rhythm, sound and display settings.")}>Settings</button><button class="help-trigger" data-action="help" aria-label="Help and keyboard shortcuts">?</button></div></header>
+    <main>${contextBar}<div class="workspace">${exercisePanel()}
+      <section class="panel fretboard-panel"><h1 class="sr-only">Fretboard</h1><div class="board-bar">${studioTools}</div><div class="fretboard-guide"><output id="expression-readout" aria-live="off"></output>${gestureHelp}</div>
+      ${fretboard.view()}${noteLegend(p)}${simpleWorkspace() ? recall.view() : ''}<div class="neck-navigation" hidden><button data-neck-pan="-1" aria-label="Scroll fretboard left">←</button><span role="status" aria-atomic="true"></span><button data-neck-pan="1" aria-label="Scroll fretboard right">→</button></div>${intervalLegend}</section>
+      ${timeline()}${theoryPanels}</div>${simple ? '' : settings()}
+    <footer><span ${hint("Twelve-tone equal temperament; A4 = 440 Hz. Frequency ratio for n half steps is 2^(n/12).")} tabindex="0">12-TET · A4 440 Hz</span><button data-action="export-json" ${hint("Export your project as JSON. Projects otherwise stay in this browser.")}>Backup ↗</button></footer></main><dialog id="modal"></dialog>`;
   if(workspaceMode()==='practice') {
     document.querySelector('.fretboard-panel').insertAdjacentHTML('beforeend',`<section id="practice-stage" class="practice-stage" data-guide-index="${p.events.indexOf(e)}" aria-label="Current practice step"><div class="practice-pulse"><strong id="practice-phase" role="status">Ready</strong><span id="practice-beat" aria-live="off"></span><span id="practice-scope"></span></div>${stepGuide(p,p.events.indexOf(e),e?nameOf(e):'')}</section>`);
     const range=practiceFocus.range();
@@ -764,7 +817,7 @@ function render() {
       node.classList.toggle('passage-end',i===range.max-1);
     });
   }
-  mountWorkspace(render, notify, quickSettings());
+  mountWorkspace(render, notify, quickSettings(), s.volume === 0);
   if (workspaceMode() !== 'learn') {
     mountNotation({ project, commit, notify, open: open.includes('pattern-notation'),
       range: workspaceMode() === 'practice' ? practiceFocus.range() : null });
@@ -813,6 +866,20 @@ function openModal(html) {
   modal.querySelector('.modal-close').focus({ preventScroll: true });
   return modal;
 }
+function openNoteCheck() {
+  if (recall.active()) {
+    notify('Finish the challenge before checking a note.');
+    return;
+  }
+  const silence = () => { player.stop(); lessonPlayer.stop(); expression.stop(); };
+  silence();
+  const lesson = workspaceMode() === 'learn' && learningTopic === 'notes' && Number.isInteger(learningFirst)
+    ? {midi:learningFirst, stringId:lessonString} : null;
+  checkNote({ project:project(), lesson, silence, openModal,
+    range:workspaceMode() === 'practice' ? practiceFocus.range() : null,
+    play:midi => player.audition([midi], project().settings) });
+}
+
 function instrumentChange(s) {
   const impact = instrumentImpact(project(), s);
   if (!impact.length) {
@@ -857,6 +924,11 @@ document.addEventListener("click", (event) => {
   if (!target) return;
   attempt(() => {
     if (target.dataset.action === 'learn-find') { findHomeNote(); return; }
+    if (target.dataset.action === 'check-note') {
+      if (target.id === 'check-note') $('#simple-menu > summary')?.focus({preventScroll:true});
+      openNoteCheck();
+      return;
+    }
     if (target.dataset.learnTopic) { learningTopic = target.dataset.learnTopic; render(); if (target.id === 'learn-next') document.getElementById('learn-topic-'+learningTopic)?.focus({preventScroll:true}); return; }
     if (target.dataset.learnScale !== undefined) {
       mutate(p => { p.settings.keyMask = maskFor(p.settings.tonic,SCALE_DEFS[Number(target.dataset.learnScale)].intervals); }); return;
@@ -889,9 +961,10 @@ document.addEventListener("click", (event) => {
       const [stringId, fret] = target.dataset.pos.split(":");
       if (player.running) return;
       if (activeTool() !== "explore") commit(editPosition(project(), stringId, Number(fret), activeTool() === "key"));
-      if (event.detail === 0 && (simpleWorkspace() || project().settings.audition) && activeTool() !== "key") {
+      const tapOnly = simpleWorkspace() && document.body.classList.contains('swipe-neck');
+      if ((event.detail === 0 || tapOnly) && (simpleWorkspace() || project().settings.audition) && activeTool() !== "key") {
         lessonPlayer.stop(); showHeardPitch(midiOf({stringId,fret:Number(fret)},project().settings));
-        explainAttack(midiOf({stringId,fret:Number(fret)},project().settings));
+        explainAttack(midiOf({stringId,fret:Number(fret)},project().settings), stringId);
         recall.answer(midiOf({stringId,fret:Number(fret)},project().settings),stringId);
         expression
           .audition(midiOf({ stringId, fret: Number(fret) }, project().settings))
@@ -919,18 +992,12 @@ document.addEventListener("click", (event) => {
       return;
     }
     if (target.dataset.stepJump !== undefined) {
-      const step=project().events[Number(target.dataset.stepJump)];
-      if(step) mutate(p=>{p.selectedId=step.id;});
-      if(document.getElementById(target.id)?.disabled)document.getElementById('step-hear')?.focus({preventScroll:true});
+      selectStep(Number(target.dataset.stepJump), false);
+      if (document.getElementById(target.id)?.disabled) $('#step-hear')?.focus({preventScroll:true});
       return;
     }
     if (target.dataset.event) {
-      mutate((p) => {
-        p.selectedId = target.dataset.event;
-        const e = p.events.find((e) => e.id === p.selectedId);
-        if (e.kind !== "rest") p.settings.editorMode = e.kind;
-        p.settings.append = false;
-      });
+      selectStep(project().events.findIndex(step => step.id === target.dataset.event), true);
       return;
     }
     if (target.dataset.pin) {
@@ -1038,11 +1105,11 @@ document.addEventListener("click", (event) => {
       }
     } else if (action === "help" && simpleWorkspace()) openModal(
       '<h2>Getting started</h2><ol>' +
-      '<li><strong>Learn</strong> lets you hear a note and find it on the neck. Each row is a string. Tap a space to play it.</li>' +
+      '<li><strong>Learn</strong> lets you hear a note and find it on the neck. Each row is a string. Tap a space to play it. To compare with your instrument, open <strong>More → Check a note</strong>. The microphone is optional.</li>' +
       '<li><strong>Practice</strong> starts with a ready pattern. Press Play. Try it slowly on your instrument, one step at a time.</li>' +
-      '<li>Open <strong>Passage & fingering</strong> to work on a few steps and see where your fingers go. <strong>Sheet music & rhythm</strong> is under Pattern.</li>' +
+      '<li>Open <strong>Passage & fingering</strong> to work on a few steps and see where your fingers go. Under Pattern, open <strong>Sheet music & rhythm</strong> to see tab or print a copy.</li>' +
       '<li>Use <strong>Check your progress</strong> to save a self-check. In <strong>Challenge yourself</strong> you can save missed questions.</li></ol>' +
-      '<p><strong>Studio</strong> is for writing music and exploring chords. <strong>Instrument</strong> changes tuning, sound and display. More holds larger text, Projects and backups.</p>' +
+      '<p><strong>Studio</strong> is for writing music and exploring chords. <strong>Instrument</strong> changes tuning, sound and display. <strong>More</strong> has larger text, Swipe to scroll, projects and backups.</p>' +
       '<p>Arrow keys move between notes. Hold Enter or Space to hear one. Escape stops sound. Ctrl or Command + Z undoes an edit.</p>');
     else if (action === "help")
       openModal(
@@ -1317,12 +1384,15 @@ document.addEventListener("pointerout", (event) => {
     .querySelectorAll(".linked")
     .forEach((el) => el.classList.remove("linked"));
 });
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden && player.running) {
-    player.stop();
-    notify("Playback stopped while the app was in the background.");
-  }
-});
+function leavePage() {
+  const sounding = player.running;
+  // Also invalidate a pending resume() before it creates the first voice.
+  player.stop();
+  lessonPlayer.stop();
+  if (sounding) notify('Playback stopped while the app was in the background.');
+}
+window.addEventListener('pagehide', leavePage);
+document.addEventListener('visibilitychange', () => { if (document.hidden) leavePage(); });
 render();
 if (bootNotice) notify(bootNotice, true);
 

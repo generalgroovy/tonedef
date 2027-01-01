@@ -17,108 +17,139 @@ export function slidePitch(points, x) {
   return sorted.at(-1).midi;
 }
 
-export function installExpression({ settings, tool, blocked, describe, error, hideHelp, onPitch = () => {}, onAttack = () => {}, beforeStart = () => {}, simple = () => false }) {
-  const player = new Player();
-  let active = null, suppressed = null, limitTimer;
+export function installExpression({ settings, tool, blocked, describe, error, hideHelp, onPitch = () => {}, onAttack = () => {}, beforeStart = () => {}, simple = () => false, allowChord = () => false }) {
+  // A touch owns its oscillator, timer, slide origin and highlight. There is
+  // only one keyboard gesture and only one answer per challenge.
+  const active = new Map(), suppressed = new WeakMap();
+  const player = new Player(undefined, undefined, () => cancel());
   const output = () => document.querySelector('#expression-readout');
+  const held = g => active.get(g.pointer) === g;
   function show(g) {
-    onPitch(g.pitch);
-    document.querySelectorAll('.fret.sounding').forEach(n => n.classList.remove('sounding'));
-    const closest = g.points.reduce((best, p) => Math.abs(p.midi - g.pitch) < Math.abs(best.midi - g.pitch) ? p : best);
-    (g.mode === 'bend' ? g.button : closest.button).classList.add('sounding');
-    if (output()) {
+    if (g.lastPitch !== Math.round(g.pitch)) {
+      g.lastPitch = Math.round(g.pitch);
+      onPitch(g.pitch);
+    }
+    const closest = g.points.reduce((best,p) => Math.abs(p.midi-g.pitch)<Math.abs(best.midi-g.pitch)?p:best);
+    const next = g.mode === 'bend' ? g.button : closest.button;
+    if (g.marked !== next) {
+      g.marked?.classList.remove('sounding');
+      next.classList.add('sounding');
+      g.marked = next;
+    }
+    const readout = output();
+    if (readout) {
       const cents = Math.round((g.pitch - g.base) * 100);
-      output().textContent = `${describe(Math.round(g.pitch))}${simple() ? '' : ` · ${g.mode || 'Pluck'}${g.mode ? ` ${cents >= 0 ? '+' : ''}${cents} cents` : ''}`}${settings().volume === 0 ? ' · muted' : ''}`;
+      const style = g.mode ? `${g.mode} ${cents >= 0 ? '+' : ''}${cents} cents` : 'Pluck';
+      const pitches = [...active.values()].map(n => describe(Math.round(n.pitch))).join(' · ');
+      const text = pitches + (simple() ? '' : ' · '+style) + (settings().volume === 0 ? ' · muted' : '');
+      if (readout.textContent !== text) readout.textContent = text;
     }
     g.voice?.pitch(g.pitch);
   }
-  function finish(cancel = false) {
-    const g = active;
-    if (!g) return;
-    active = null;
-    clearTimeout(limitTimer);
+  function finish(g, cancelled = false) {
+    if (!g || !held(g)) return;
+    active.delete(g.pointer);
+    clearTimeout(g.timer);
     g.voice?.release();
-    if (cancel || !g.voice) player.stop();
-    if (g.mode || cancel || g.keyboard) suppressed = { button: g.button, until: performance.now() + 700 };
-    if (g.pointer !== undefined && g.button.hasPointerCapture(g.pointer)) g.button.releasePointerCapture(g.pointer);
-    document.querySelectorAll('.fret.sounding').forEach(n => n.classList.remove('sounding'));
-    document.querySelector('#fretboard')?.classList.remove('expressing');
-    if (output() && !simple()) output().textContent += cancel ? ' · cancelled' : ' · released';
+    if (g.mode || cancelled || g.keyboard) suppressed.set(g.button, performance.now()+700);
+    if (!g.keyboard && g.button.hasPointerCapture(g.pointer)) g.button.releasePointerCapture(g.pointer);
+    g.marked?.classList.remove('sounding');
+    if (active.size) {
+      show([...active.values()].at(-1));
+    } else {
+      if (cancelled || !g.voice) player.stop();
+      document.querySelector('#fretboard')?.classList.remove('expressing');
+      if (output() && !simple()) output().textContent += cancelled ? ' · cancelled' : ' · released';
+    }
   }
+  function cancel() {
+    for (const gesture of [...active.values()]) finish(gesture, true);
+  }
+  const stop = () => { cancel(); player.stop(); };
   function start(button, pointer, x, y, keyboard = false) {
-    beforeStart();
-    finish(true);
     const s = settings(), [stringId, fret] = button.dataset.pos.split(':');
+    if (active.size >= 4 || [...active.values()].some(g => g.stringId === stringId)) return;
+    const chord = active.size > 0;
+    if (!chord) beforeStart();
     const points = [...button.closest('.string-row').querySelectorAll('[data-pos]')].map(n => {
       const r = n.getBoundingClientRect(), f = Number(n.dataset.pos.split(':')[1]);
-      return { x: r.x + r.width / 2, midi: midiOf({ stringId, fret: f }, s), button: n };
+      return { x:r.x + r.width/2, midi:midiOf({stringId, fret:f}, s), button:n };
     });
-    const base = midiOf({ stringId, fret: Number(fret) }, s);
-    const g = active = { button, pointer, x, y, points, base, pitch: base, mode: '', keyboard, voice: null };
-    onAttack(base, stringId);
+    const base = midiOf({stringId, fret:Number(fret)}, s);
+    const g = { stringId, button, pointer, x, y, points, base, pitch:base, mode:'', keyboard };
+    active.set(pointer,g);
+    if (!chord) onAttack(base, stringId);
     hideHelp();
     document.querySelector('#fretboard')?.classList.add('expressing');
     show(g);
-    player.hold(base, s).then(voice => {
-      if (active !== g) { voice?.release(); return; }
+    player.hold(base, s, chord).then(voice => {
+      if (!held(g)) { voice?.release(); return; }
       g.voice = voice;
       voice?.pitch(g.pitch);
-    }).catch(e => { finish(true); error(e.message); });
-    limitTimer = setTimeout(() => finish(true), 20000);
+    }).catch(e => {
+      if (held(g)) { finish(g,true); error(e.message); }
+    });
+    g.timer = setTimeout(()=>finish(g,true),20000);
     return g;
   }
   document.addEventListener('pointerdown', e => {
     const button = e.target.closest?.('.fret');
-    if (!button || button.disabled || e.button !== 0 || !e.isPrimary || blocked() || tool() === 'key' || !settings().audition) return;
-    suppressed = null;
-    start(button, e.pointerId, e.clientX, e.clientY);
-    button.setPointerCapture(e.pointerId);
+    if (!button || button.disabled || e.button !== 0 || blocked() || tool() === 'key' || !settings().audition) return;
+    if (simple() && document.body.classList.contains('swipe-neck')) return;
+    if (e.isPrimary) cancel();
+    else if (!active.size || e.pointerType !== 'touch' || active.has('key') || !allowChord()) return;
+    suppressed.delete(button);
+    if (start(button,e.pointerId,e.clientX,e.clientY)) button.setPointerCapture(e.pointerId);
   });
   document.addEventListener('pointermove', e => {
-    const g = active;
-    if (!g || g.keyboard || e.pointerId !== g.pointer) return;
-    const dx = e.clientX - g.x, dy = e.clientY - g.y;
-    if (!g.mode && Math.hypot(dx, dy) < 8) return;
-    g.mode ||= Math.abs(dy) > Math.abs(dx) * 1.3 ? 'bend' : 'slide';
+    const g = active.get(e.pointerId);
+    if (!g) return;
+    const dx = e.clientX-g.x, dy = e.clientY-g.y;
+    if (!g.mode && Math.hypot(dx,dy)<8) return;
+    g.mode ||= Math.abs(dy) > Math.abs(dx)*1.3 ? 'bend' : 'slide';
     e.preventDefault(); hideHelp();
-    const origin = g.points.find(p => p.button === g.button).x;
-    g.pitch = g.mode === 'bend' ? g.base + bendAmount(dy) : slidePitch(g.points, origin + dx);
+    const origin = g.points.find(p=>p.button===g.button).x;
+    g.pitch = g.mode === 'bend' ? g.base+bendAmount(dy) : slidePitch(g.points,origin+dx);
     show(g);
-  }, { passive: false });
-  document.addEventListener('pointerup', e => { if (active?.pointer === e.pointerId) finish(); });
-  for (const type of ['pointercancel', 'lostpointercapture']) document.addEventListener(type, e => {
-    if (active?.pointer === e.pointerId) finish(true);
+  }, {passive:false});
+  document.addEventListener('pointerup', e=>finish(active.get(e.pointerId)));
+  for (const type of ['pointercancel','lostpointercapture']) document.addEventListener(type, e=>{
+    finish(active.get(e.pointerId),true);
   });
-  document.addEventListener('click', e => {
-    if (suppressed && performance.now() < suppressed.until && e.target.closest?.('.fret') === suppressed.button) {
-      e.preventDefault(); e.stopImmediatePropagation(); suppressed = null;
+  document.addEventListener('click', e=>{
+    const button = e.target.closest?.('.fret');
+    if (button && performance.now()<suppressed.get(button)) {
+      e.preventDefault(); e.stopImmediatePropagation(); suppressed.delete(button);
     }
-  }, true);
-  document.addEventListener('keydown', e => {
-    if (e.key === 'Escape') { finish(true); player.stop(); return; }
+  },true);
+  document.addEventListener('keydown', e=>{
+    if (e.key === 'Escape') { stop(); return; }
     const button = e.target.closest?.('.fret');
     if (!button || button.disabled || blocked() || tool() !== 'explore' || !settings().audition) return;
-    if (['Space', 'Enter'].includes(e.code)) {
+    const g = active.get('key');
+    if (['Space','Enter'].includes(e.code)) {
       e.preventDefault(); e.stopImmediatePropagation();
-      if (!e.repeat) start(button, undefined, 0, 0, true);
-    } else if (active?.keyboard && e.key.startsWith('Arrow')) {
+      if (!e.repeat) { cancel(); start(button,'key',0,0,true); }
+    } else if (g && e.key.startsWith('Arrow')) {
       e.preventDefault(); e.stopImmediatePropagation();
-      if (['ArrowUp', 'ArrowDown'].includes(e.key)) {
-        active.mode = 'bend';
-        active.pitch = Math.max(active.base, Math.min(active.base + 2, active.pitch + (e.key === 'ArrowUp' ? 0.25 : -0.25)));
+      if (['ArrowUp','ArrowDown'].includes(e.key)) {
+        g.mode = 'bend';
+        g.pitch = Math.max(g.base,Math.min(g.base+2,g.pitch+(e.key === 'ArrowUp' ? .25 : -.25)));
       } else {
-        active.mode = 'slide';
-        const direction = (e.key === 'ArrowRight' ? 1 : -1) * (settings().leftHanded ? -1 : 1);
-        active.pitch = Math.max(Math.min(...active.points.map(p => p.midi)), Math.min(Math.max(...active.points.map(p => p.midi)), active.pitch + direction));
+        g.mode = 'slide';
+        const direction = (e.key==='ArrowRight' ? 1 : -1) * (settings().leftHanded ? -1 : 1);
+        g.pitch = Math.max(Math.min(...g.points.map(p=>p.midi)),Math.min(Math.max(...g.points.map(p=>p.midi)),g.pitch+direction));
       }
-      show(active);
+      show(g);
     }
-  }, true);
-  document.addEventListener('keyup', e => {
-    if (active?.keyboard && ['Space', 'Enter'].includes(e.code)) { e.preventDefault(); e.stopImmediatePropagation(); finish(); }
-  }, true);
-  const stop = () => { finish(true); player.stop(); };
-  window.addEventListener('blur', stop);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
-  return { cancel: () => finish(true), stop, audition: (midi) => player.audition([midi], settings()) };
+  },true);
+  document.addEventListener('keyup', e=>{
+    if (active.has('key') && ['Space','Enter'].includes(e.code)) {
+      e.preventDefault(); e.stopImmediatePropagation(); finish(active.get('key'));
+    }
+  },true);
+  window.addEventListener('blur',stop);
+  window.addEventListener('pagehide',stop);
+  document.addEventListener('visibilitychange',()=>{ if (document.hidden) stop(); });
+  return {cancel, stop, audition: midi => player.audition([midi],settings())};
 }

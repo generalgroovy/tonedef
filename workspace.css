@@ -670,8 +670,9 @@ body:not(.recalling-hidden) .fretboard .fret.learn-target .note-disc {
 }
 body.recalling-hidden :is(#practice-fingering,#learn-find) { display: none !important; }
 .simple-menu[open] { max-height: calc(100dvh - 24px); overflow-y: auto; }
-#large-print[aria-pressed=true] { background: #344a39; color: #e6ffcb; }
-#large-print[aria-pressed=true]::before { content: '✓ '; }
+body.swipe-neck .simple-panel .fret { touch-action: pan-x pan-y pinch-zoom; }
+#swipe-neck[aria-pressed=true],#large-print[aria-pressed=true] { background: #344a39; color: #e6ffcb; }
+#swipe-neck[aria-pressed=true]::before,#large-print[aria-pressed=true]::before { content: '✓ '; }
 body.large-print .simple-panel { --fret-width: 62px; --string-height: 58px; font-size: 1.125rem; }
 body.large-print .simple-panel :is(.string-row,.fret,.string-label) { height: 58px; min-height: 58px; }
 body.large-print:not(.recalling-hidden) .simple-panel .fretboard .fret .note-disc {

@@ -1,5 +1,6 @@
-import { suggestFingering } from './fingering.js';
-import { handGuide, handLimits } from './hand.js';
+import { reachWarning, stepOptions, suggestFingering } from './fingering.js';
+import { handGuide, heldSpan } from './hand.js';
+import { profileControls, setupProfile } from './hand-profile.js';
 import { passageLabel } from './focused-practice.js';
 import { stringNumber, namedNotes } from './model.js';
 import { pretty } from './theory.js';
@@ -36,7 +37,7 @@ function diagram(step, event, s) {
   return `<div class="hand-board" style="--columns:${frets.length}" aria-hidden="true">${pieces.join('')}</div>`;
 }
 
-function guideText(step, event, s) {
+function guideText(step, event, s, limits) {
   if (!event.notes.length) return '<p>Rest. Leave the strings silent for this step.</p>';
   const open = event.notes.filter(n => n.fret === s.capo).map(n => stringNumber(s, n.stringId));
   const skipped = Array.from({ length: s.stringCount }, (_, i) => i + 1)
@@ -44,7 +45,7 @@ function guideText(step, event, s) {
   const chord = event.notes.length > 1;
   const title = `<h3>${namedNotes(event, s).map(pitchName).join(' · ')}</h3>`;
   if (step.reason) return title + `<p class="hand-warning">${{
-    reach: 'These frets are too far apart for this reach. Try another position or a smaller chord.',
+    reach: reachWarning(heldSpan(event.notes, s.capo, limits.scale), limits),
     barre: 'This shape needs more than four separate fingers. Allow barres or try a smaller chord.',
     shape: 'No four-finger shape found. Try fewer notes or another position.',
   }[step.reason]}</p>`;
@@ -63,6 +64,11 @@ function guideText(step, event, s) {
     ${step.shift ? `<p>Move your hand toward ${step.shift > 0 ? 'higher' : 'lower'} frets.</p>` : ''}`;
 }
 
+function drillWarning(project) {
+  return project.practice?.notesPerString || project.practice?.notesPerStringRandom || project.practice?.stringsRandom
+    ? '<p>This can change a string-crossing drill. It uses the available strings without enforcing random subsets or notes per string.</p>' : '';
+}
+
 function changes(project, result) {
   if (!result.project) return `<p>${esc(result.reason)}</p><button data-action="close-modal">Done</button>`;
   const { settings } = project;
@@ -76,8 +82,7 @@ function changes(project, result) {
   }).join('');
   return `<p class="movement-score"><strong>Movement score ${result.before} → ${result.after}</strong><br>
       Lower means less estimated movement or stretch. Same notes and timing.</p>
-    ${project.practice?.notesPerString || project.practice?.notesPerStringRandom || project.practice?.stringsRandom
-      ? '<p>This can change a string-crossing drill. It uses the available strings without enforcing random subsets or notes per string.</p>' : ''}
+    ${drillWarning(project)}
     <div class="position-preview" role="region" tabindex="0" aria-label="Proposed string and fret changes">
       <table><thead><tr><th>Step · pitch</th><th>Current</th><th>Suggested</th></tr></thead><tbody>${rows}</tbody></table>
     </div>
@@ -106,34 +111,74 @@ export function previewFingering(project, range, openModal, apply) {
       <div class="hand-choices" role="group" aria-label="Positions to view">
         <button id="hand-current">Current</button><button id="hand-suggested">Suggested</button>
       </div>
+      <button id="hand-alternate" aria-controls="hand-options-nav hand-instructions hand-one"></button>
+      <div class="hand-steps" id="hand-options-nav" hidden>
+        <button id="hand-option-prev" aria-label="Previous position">←</button>
+        <span id="hand-option-count"></span>
+        <button id="hand-option-next" aria-label="Next position">→</button>
+      </div>
       <div id="hand-instructions" aria-live="polite" aria-atomic="true"></div>
-      <details id="hand-options">
-        <summary>Reach & barres</summary>
-        <label><input id="hand-compact" type="checkbox"> Shorter reach</label>
-        <label><input id="hand-separate" type="checkbox"> No barres</label>
-        <p id="hand-estimate"></p>
-        <p>These choices only change this preview. A hand shape is a starting point. Choose what feels comfortable.</p>
+      <details id="hand-blocked">
+        <summary></summary>
+        <p></p>
       </details>
+      <div id="hand-one" hidden></div>
+      ${profileControls(project.settings)}
       <div id="hand-changes"></div>
     </div>`);
   const $ = selector => modal.querySelector(selector);
+  const profile = setupProfile($, project.settings, calculate);
+  const alternate = $('#hand-alternate'), blocked = $('#hand-blocked');
+  let options, option = -1;
+
   function show() {
-    const p = preview ? result.project : project;
-    const guide = (preview ? proposed : original)[step - 1];
+    const single = option >= 0 ? options.at(option) : null;
+    const p = single ? single.project : preview ? result.project : project;
+    const guide = (single ? handGuide(p, limits) : preview ? proposed : original)[step - 1];
+    const label = single ? `Position ${option + 1} of ${options.count}` : preview ? 'Suggested' : 'Current';
+    $('#hand-current').setAttribute('aria-pressed', !preview && !single);
+    $('#hand-suggested').setAttribute('aria-pressed', preview);
+    alternate.textContent = single ? 'Back to current position' : `Try another position for step ${step}`;
+    $('#hand-options-nav').hidden = !single || options.count < 2;
+    $('#hand-one').hidden = !single;
+    $('#hand-changes').hidden = !!single;
+    if (single) {
+      $('#hand-option-count').textContent = label;
+      $('#hand-option-prev').setAttribute('aria-disabled', option === 0);
+      $('#hand-option-next').setAttribute('aria-disabled', option === options.count - 1);
+      const change = single.after < single.before ? 'Less' : single.after === single.before ? 'Same' : 'More';
+      $('#hand-one').innerHTML = `<p>${change} estimated movement around step ${step} (${single.before} → ${single.after}). Same notes and timing. Undo restores the original.</p>
+        ${drillWarning(project)}
+        <button class="primary" id="hand-apply-one">Apply only step ${step}</button>`;
+      $('#hand-apply-one').onclick = () => apply(single.project, range);
+    } else $('#hand-one').replaceChildren();
+    $('#hand-instructions').innerHTML = `<span class="sr-only">${label}, step ${step}.</span>` +
+      guideText(guide, p.events[step - 1], p.settings, limits);
+    profile.describe(p.events[step - 1].notes, limits, guide.width);
+  }
+
+  function goTo(next) {
+    step = next;
+    option = -1;
     if (min !== max) {
       $('#hand-previous').setAttribute('aria-disabled', step === min);
       $('#hand-next').setAttribute('aria-disabled', step === max);
       $('#hand-step').value = step;
     }
-    $('#hand-current').setAttribute('aria-pressed', !preview);
-    $('#hand-suggested').setAttribute('aria-pressed', preview);
-    $('#hand-instructions').innerHTML = `<span class="sr-only">${preview ? 'Suggested' : 'Current'} step ${step}.</span>` +
-      guideText(guide, p.events[step - 1], p.settings);
-    const spacing = guide.width ? `These frets are about ${guide.width} mm apart. ` : '';
-    $('#hand-estimate').textContent = spacing + `The guide uses a ${limits.scale} mm scale length and limits reach to ${limits.maxWidth} mm across at most ${limits.maxGaps} fret gaps.`;
+    options = stepOptions(project, step, limits);
+    // A single option already offered for this step needs only one button.
+    const suggestedAlone = result.changedSteps === 1 && result.changes[0].step === step;
+    alternate.hidden = !options.count || (options.count === 1 && suggestedAlone);
+    blocked.hidden = !!options.count || !project.events[step - 1].notes.length;
+    blocked.open = false;
+    blocked.querySelector('summary').textContent = project.events[step - 1].locked
+      ? `Step ${step} is locked` : `Why step ${step} stays here`;
+    blocked.querySelector('p').textContent = options.reason || '';
+    show();
   }
+
   function calculate() {
-    limits = handLimits(project.settings, { compact: $('#hand-compact').checked, noBarres: $('#hand-separate').checked });
+    limits = profile.limits();
     result = suggestFingering(project, range, limits);
     original = handGuide(project, limits);
     proposed = result.project && handGuide(result.project, limits);
@@ -141,15 +186,24 @@ export function previewFingering(project, range, openModal, apply) {
     $('.hand-choices').hidden = !proposed;
     $('#hand-changes').innerHTML = changes(project, result);
     if (result.project) $('#fingering-apply').onclick = () => apply(result.project, range);
-    show();
+    if (min !== max) {
+      for (const item of $('#hand-step').options) {
+        const hint = original[item.value - 1].reason;
+        item.textContent = hint ? `Step ${item.value} · check ${hint}` : `Step ${item.value} of ${project.events.length}`;
+      }
+    }
+    goTo(step);
   }
+
   if (min !== max) {
-    $('#hand-previous').onclick = () => { if (step > min) { step--; show(); } };
-    $('#hand-next').onclick = () => { if (step < max) { step++; show(); } };
-    $('#hand-step').onchange = event => { step = Number(event.target.value); show(); };
+    $('#hand-previous').onclick = () => { if (step > min) goTo(step - 1); };
+    $('#hand-next').onclick = () => { if (step < max) goTo(step + 1); };
+    $('#hand-step').onchange = event => goTo(Number(event.target.value));
   }
-  $('#hand-current').onclick = () => { preview = false; show(); };
-  $('#hand-suggested').onclick = () => { preview = true; show(); };
-  $('#hand-compact').onchange = $('#hand-separate').onchange = calculate;
+  $('#hand-current').onclick = () => { preview = false; option = -1; show(); };
+  $('#hand-suggested').onclick = () => { preview = true; option = -1; show(); };
+  alternate.onclick = () => { preview = false; option = option < 0 ? 0 : -1; show(); };
+  $('#hand-option-prev').onclick = () => { if (option > 0) { option--; show(); } };
+  $('#hand-option-next').onclick = () => { if (option + 1 < options.count) { option++; show(); } };
   calculate();
 }

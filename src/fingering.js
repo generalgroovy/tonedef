@@ -1,16 +1,16 @@
-import { clone, midiOf, positionChoices, validateProject } from "./model.js";
+import { clone, midiOf, positionChoices, stringNumber, validateProject } from "./model.js";
 import { validatePassage } from "./focused-practice.js";
-import { fitsHand, handLimits } from "./hand.js";
+import { fitsHand, handLimits, heldSpan } from "./hand.js";
 
 const stringIndex = note => Number(note.stringId.slice(1));
 
 // Use the same physical limits as practice generation. Existing music can be
 // chromatic or outside the generation pitch range, so only filter positions.
-function positionsByPitch({ settings, practice }) {
-  const positions = positionChoices({ ...settings, inKey: false, lowPitch: 0, highPitch: 127 });
+function positionsByPitch({ settings, practice }, all = false) {
+  const positions = positionChoices({ ...settings, inKey: false, lowPitch: 0, highPitch: 127 }, all);
   const byPitch = new Map();
   for (const { midi, stringId, fret } of positions) {
-    if (practice && !practice.stringIds.includes(stringId)) continue;
+    if (!all && practice && !practice.stringIds.includes(stringId)) continue;
     if (!byPitch.has(midi)) byPitch.set(midi, []);
     const position = { stringId, fret };
     byPitch.get(midi).push({ string: stringIndex(position), position });
@@ -43,23 +43,14 @@ function shape(notes, capo) {
 // A strum must keep its pitch order even with re-entrant tunings and unisons.
 // Once the strings are chosen, each pitch fixes exactly one fret. This bounds
 // the search to C(12,6) = 924 voicings per step instead of 12! permutations.
-function alternatives(event, original, settings, byPitch, limits) {
+function visitPositions(event, settings, byPitch, visit) {
   const voices = event.notes.map((note, index) => ({
     index, note, positions: byPitch.get(midiOf(note, settings)) ?? [],
   })).sort((a, b) => stringIndex(a.note) - stringIndex(b.note));
   const placed = [];
-  const shapes = new Map([[key(original), original]]);
   function place(depth, firstString, changed) {
     if (depth === voices.length) {
-      if (!changed) return;
-      const candidate = shape(placed, settings.capo);
-      if (candidate.span > settings.maxSpan) return;
-      const id = key(candidate), old = shapes.get(id);
-      // Identical centers have identical travel costs to every neighbor.
-      if ((!old || candidate.effort < old.effort ||
-          (candidate.effort === old.effort && changed < old.changed)) &&
-          fitsHand(placed, settings.capo, limits))
-        shapes.set(id, { ...candidate, notes: placed.slice(), changed });
+      if (changed) visit(placed, changed);
       return;
     }
     const { note, index, positions } = voices[depth];
@@ -71,6 +62,20 @@ function alternatives(event, original, settings, byPitch, limits) {
     }
   }
   place(0, 0, 0);
+}
+
+function alternatives(event, original, settings, byPitch, limits) {
+  const shapes = new Map([[key(original), original]]);
+  visitPositions(event, settings, byPitch, (placed, changed) => {
+    const candidate = shape(placed, settings.capo);
+    if (candidate.span > settings.maxSpan) return;
+    const id = key(candidate), old = shapes.get(id);
+    // Identical centers have identical travel costs to every neighbor.
+    if ((!old || candidate.effort < old.effort ||
+        (candidate.effort === old.effort && changed < old.changed)) &&
+        fitsHand(placed, settings.capo, limits))
+      shapes.set(id, { ...candidate, notes: placed.slice(), changed });
+  });
   return [...shapes.values()];
 }
 
@@ -98,6 +103,95 @@ function cost(prev, next) {
   // Two points per string or fret. Beyond a four-fret hand position (three
   // fret intervals), charge double for the extra travel along the neck.
   return prev.score + next.effort + across + along + Math.max(0, along - 6);
+}
+
+// If there is no eligible change, examine real same-pitch placements on
+// the unrestricted instrument. Explain one example with the fewest failed
+// checks. Different placements may be blocked for entirely different reasons.
+function blockedExample(project, event, limits) {
+  const { settings: s, practice } = project;
+  let best;
+  visitPositions(event, s, positionsByPitch(project, true), (notes, changed) => {
+    const issues = new Set();
+    let travel = 0;
+    for (const [index, note] of notes.entries()) {
+      const { stringId, fret } = note, previous = event.notes[index];
+      const i = stringIndex(note), string = stringNumber(s, i);
+      travel += Math.abs(i - stringIndex(previous)) + Math.abs(fret - previous.fret);
+      const range = s.practiceRanges[i];
+      if (!s['enabled' + i]) issues.add(`String ${string} is switched off.`);
+      if (practice && !practice.stringIds.includes(stringId))
+        issues.add(`String ${string} is outside your practice strings.`);
+      if (fret < range.min || fret > range.max)
+        issues.add(`Fret ${fret} is outside string ${string}’s practice range of ${range.min}–${range.max}.`);
+      if (fret === s.capo) {
+        if (!s.allowOpen) issues.add(`String ${string} would need to sound open. Open strings are off.`);
+      } else if (fret < s.fretMin || fret > s.fretMax) {
+        issues.add(`String ${string} needs fret ${fret}, outside the visible frets ${s.fretMin}–${s.fretMax}.`);
+      }
+    }
+    const span = heldSpan(notes, s.capo, limits.scale);
+    if (span?.gaps > s.maxSpan)
+      issues.add(`This shape spans ${span.gaps} fret gaps. Your practice limit is ${s.maxSpan}.`);
+    const reach = reachWarning(span, limits);
+    if (reach) issues.add(reach);
+    else if (!fitsHand(notes, s.capo, limits)) {
+      issues.add(limits.noBarres && fitsHand(notes, s.capo, { ...limits, noBarres: false })
+        ? 'This shape needs a barre. No barres is on.'
+        : 'No four-finger shape fits this position in the guide.');
+    }
+    if (!best || issues.size < best.issues.size ||
+        (issues.size === best.issues.size && (changed < best.changed || (changed === best.changed && travel < best.travel))))
+      best = { issues, changed, travel };
+  });
+  return best?.issues.size ? `One possible move is blocked. ${[...best.issues].join(' ')}` :
+    'No other position keeps these pitches in the same string order on this instrument.';
+}
+
+export function reachWarning(span, limits) {
+  if (!span) return '';
+  const reasons = [];
+  if (span.width > limits.maxWidth)
+    reasons.push(`The gap is about ${Math.ceil(span.width * 10) / 10} mm, above the ${limits.maxWidth} mm limit.`);
+  if (span.gaps > limits.maxGaps)
+    reasons.push(`This shape spans ${span.gaps} fret gaps. The guide allows ${limits.maxGaps}.`);
+  return reasons.length ? `Frets ${span.low}–${span.high} are too far apart for this guide. ${reasons.join(' ')}` : '';
+}
+
+// This is an explicit choice, independent of automatic passage suggestions.
+// Keep ties, higher scores and equal-center fingerings. Only materialize the
+// chosen project, so 924 placements never need 924 copies of the passage.
+export function stepOptions(project, step, limits = handLimits(project.settings)) {
+  validateProject(project);
+  validatePassage({ min: step, max: step }, project.events.length);
+  const event = project.events[step - 1], { settings } = project;
+  if (!event.notes.length) return { count: 0, reason: 'A rest has no strings to move.' };
+  if (event.locked) return { count: 0, reason: `Step ${step} is locked. Unlock it to move its notes.` };
+
+  const left = { ...boundary(project, step - 2, -1), score: 0 };
+  const right = boundary(project, step, 1);
+  function score(position) {
+    return cost({ ...position, fret: position.fret ?? left.fret, score: cost(left, position) }, right);
+  }
+  const before = score(shape(event.notes, settings.capo));
+  const options = [];
+  visitPositions(event, settings, positionsByPitch(project), (notes, changed) => {
+    const candidate = shape(notes, settings.capo);
+    if (candidate.span <= settings.maxSpan && fitsHand(notes, settings.capo, limits))
+      options.push({ notes: notes.slice(), after: score(candidate), changed });
+  });
+  if (!options.length) return { count: 0, reason: blockedExample(project, event, limits) };
+  options.sort((a, b) => a.after - b.after || a.changed - b.changed);
+  return {
+    count: options.length,
+    at(index) {
+      if (!Number.isInteger(index) || !options[index]) throw RangeError('Choose an available position.');
+      const { notes, after } = options[index];
+      const next = clone(project);
+      next.events[step - 1].notes.forEach((note, i) => Object.assign(note, notes[i]));
+      return { project: validateProject(next), before, after };
+    },
+  };
 }
 
 function unchanged(reason, before = 0) {

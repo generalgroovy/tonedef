@@ -171,7 +171,7 @@ export function playedExplanation(input, topic, first, last) {
 
 export function learningFeedback(input, topic, first = null, last = null) {
   const result = playedExplanation(input, topic, first, last), pair = ['steps', 'intervals'].includes(topic);
-  return `<div class="learning-feedback" id="learning-feedback"><div role="status" aria-live="polite" aria-atomic="true"><strong>${esc(result.title)}</strong><p>${esc(result.text)}</p></div>${pair ? `<div class="learning-pair-actions"><button id="learn-pair-play" data-action="learn-pair-play" ${Number.isInteger(last) ? '' : 'disabled'}>Hear pair</button><button id="learn-pair-reset" data-action="learn-pair-reset" ${Number.isInteger(first) ? '' : 'disabled'}>New pair</button></div>` : ''}</div>`;
+  return `<div class="learning-feedback" id="learning-feedback"><div role="status" aria-live="polite" aria-atomic="true"><strong>${esc(result.title)}</strong><p>${esc(result.text)}</p></div>${topic === 'notes' && Number.isInteger(first) ? '<button id="try-lesson" data-action="check-note">Try on your instrument</button>' : ''}${pair ? `<div class="learning-pair-actions"><button id="learn-pair-play" data-action="learn-pair-play" ${Number.isInteger(last) ? '' : 'disabled'}>Hear pair</button><button id="learn-pair-reset" data-action="learn-pair-reset" ${Number.isInteger(first) ? '' : 'disabled'}>New pair</button></div>` : ''}</div>`;
 }
 
 function modeChanges(scale, settings) {

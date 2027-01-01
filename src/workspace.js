@@ -8,6 +8,8 @@ let configuring = false, configurationSection = 'instrument';
 try { const saved = localStorage.getItem('tonedef.workspace.mode.v3'); if (['learn','practice','overview','custom'].includes(saved)) mode = saved; } catch {}
 const READING_KEY = 'tonedef.large-print.v1';
 try { document.body.classList.toggle('large-print', localStorage.getItem(READING_KEY) === 'on'); } catch {}
+const SWIPE_KEY = 'tonedef.swipe-neck.v1';
+try { document.body.classList.toggle('swipe-neck', localStorage.getItem(SWIPE_KEY) === 'on'); } catch {}
 export const workspaceMode = () => mode;
 export const simpleWorkspace = () => ['learn','practice'].includes(mode);
 export const instrumentOpen = () => simpleWorkspace() && configuring;
@@ -54,7 +56,7 @@ function button(text, action, id, label) {
   b.id = `layout-${action}-${id}`; b.setAttribute('aria-label', label); b.title = label;
   return b;
 }
-export function mountWorkspace(render, notify, configuration = '') {
+export function mountWorkspace(render, notify, configuration = '', muted = false) {
   rerender = render; notice = notify;
   const grid = document.querySelector('.workspace');
   document.body.dataset.workspace = mode;
@@ -62,7 +64,7 @@ export function mountWorkspace(render, notify, configuration = '') {
   switcher.setAttribute('aria-label', 'Workspace view');
   switcher.innerHTML = [['learn','Learn'],['practice','Practice'],['overview','Studio'], ...(!simpleWorkspace() ? [['custom','Arrange']] : [])].map(([value,label]) => `<button id="workspace-${value}" data-workspace-mode="${value}" aria-pressed="${mode === value}">${label}</button>`).join('');
   document.querySelector('.header-actions').prepend(switcher);
-  if (simpleWorkspace()) { mountSimple(grid, configuration); return; }
+  if (simpleWorkspace()) { mountSimple(grid, configuration, muted); return; }
   if (mode === 'overview') { mountOverview(grid); return; }
   grid.classList.add('dock-grid'); grid.classList.toggle('layout-editing', editing);
   const controls = document.createElement('details'); controls.className = 'workspace-controls'; controls.id = 'workspace-controls';
@@ -139,6 +141,15 @@ document.addEventListener('change', e => {
   layout.panels[id].hidden = !e.target.checked; refresh(e.target.id);
 });
 document.addEventListener('click', e => {
+  if (e.target.closest('#swipe-neck')) {
+    const enabled = document.body.classList.toggle('swipe-neck');
+    try { localStorage.setItem(SWIPE_KEY, enabled ? 'on' : 'off'); } catch {}
+    document.getElementById('swipe-neck').setAttribute('aria-pressed',String(enabled));
+    document.querySelector('.neck-instruction').textContent = enabled ? 'Tap to play · swipe to scroll' : 'Tap or hold a note';
+    document.querySelector('#simple-menu > summary')?.focus({preventScroll:true});
+    notice(enabled ? 'Tap notes. Swipe to move around the neck.' : 'Hold a note to slide or bend.');
+    return;
+  }
   if (e.target.closest('#large-print')) {
     const enabled = document.body.classList.toggle('large-print');
     try { localStorage.setItem(READING_KEY, enabled ? 'on' : 'off'); } catch {}
@@ -160,7 +171,15 @@ document.addEventListener('click', e => {
   if (jump) { jumpToPanel(jump.dataset.workspaceJump); return; }
   const expand = e.target.closest('[data-overview-expand]');
   if (expand) { focused = focused === expand.dataset.overviewExpand ? null : expand.dataset.overviewExpand; rerender(); document.getElementById(expand.id)?.focus({preventScroll:true}); return; }
-  if (e.target.closest('a[href="#fretboard"]')) revealPanel('fretboard');
+  if (e.target.closest('a[href="#fretboard"]')) {
+    revealPanel('fretboard');
+    const fret = document.querySelector('.fret[tabindex="0"]:enabled');
+    if (fret) {
+      e.preventDefault();
+      fret.focus({preventScroll:true});
+      fret.scrollIntoView({block:'center', inline:'nearest'});
+    }
+  }
   const b = e.target.closest('[data-layout-action]'); if (!b) return;
   const id = b.dataset.panelId, p = layout.panels[id], action = b.dataset.layoutAction;
   if (action === 'resize') return;
@@ -271,7 +290,7 @@ function mountOverview(grid) {
   grid.querySelector('.theory-row')?.remove();
 }
 
-function mountSimple(grid, configuration) {
+function mountSimple(grid, configuration, muted) {
   grid.className = 'workspace simple-grid';
   document.querySelector('.context-bar')?.remove();
   document.querySelector('.project-title')?.remove();
@@ -289,18 +308,31 @@ function mountSimple(grid, configuration) {
   size.textContent = 'Larger text & frets';
   size.setAttribute('aria-pressed', String(document.body.classList.contains('large-print')));
   more.append(size);
+  const check = document.createElement('button');
+  check.id = 'check-note';
+  check.dataset.action = 'check-note';
+  check.textContent = 'Check a note';
+  more.append(check);
+  const swipe = document.createElement('button');
+  swipe.id = 'swipe-neck';
+  swipe.textContent = 'Swipe to scroll';
+  swipe.setAttribute('aria-pressed',String(document.body.classList.contains('swipe-neck')));
+  more.append(swipe);
   actions.append(more);
   const backup = document.querySelector('footer [data-action="export-json"]'); if (backup) more.append(backup);
   document.querySelector('footer')?.remove();
   const board = document.querySelector('.fretboard-panel');
-  board.querySelector('#fretboard')?.setAttribute('aria-label','Guitar neck. Arrow keys move; hold Enter or Space to hear a note.');
+  board.querySelector('#fretboard')?.setAttribute('aria-label','Fretboard. Arrow keys move. Hold Enter or Space to hear a note.');
   const toolbar = board.querySelector('.board-bar');
   toolbar.replaceChildren();
-  const instruction = document.createElement('span'); instruction.textContent = 'Tap or hold a note'; toolbar.append(instruction);
+  const instruction = document.createElement('span');
+  instruction.className = 'neck-instruction';
+  instruction.textContent = document.body.classList.contains('swipe-neck') ? 'Tap to play · swipe to scroll' : 'Tap or hold a note';
+  toolbar.append(instruction);
   const setup = document.createElement('button'); setup.id = 'quick-instrument'; setup.dataset.action = 'settings';
   setup.textContent = 'Instrument'; setup.setAttribute('aria-expanded',String(configuring));
   setup.setAttribute('aria-controls','simple-exercise'); toolbar.append(setup);
-  if (document.querySelector('#setting-volume')?.value === '0') {
+  if (muted) {
     const sound = document.createElement('button'); sound.dataset.action = 'unmute'; sound.textContent = 'Turn sound on'; toolbar.append(sound);
   }
   board.querySelector('.interval-legend')?.remove();
@@ -327,7 +359,7 @@ function mountSimple(grid, configuration) {
   board.querySelector('.fretboard-guide')?.remove();
   const keep = [
     ['exercise', configuring ? 'Instrument setup' : mode === 'learn' ? 'Try it' : 'Make a pattern', '.exercise-panel'],
-    ['fretboard','Play the guitar','.fretboard-panel'],
+    ['fretboard','Play the fretboard','.fretboard-panel'],
     ['timeline','Your pattern','.timeline-panel'],
   ];
   const nodes = keep.map(([id,label,selector]) => [id,label,document.querySelector(selector)]);

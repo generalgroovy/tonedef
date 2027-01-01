@@ -1,6 +1,6 @@
 import { playbackPlan } from './audio.js';
-import { clone, emptyEvent, MAX_EVENTS, namedNotes, PPQ, uid, validateProject } from './model.js';
-import { pretty } from './theory.js';
+import { clone, emptyEvent, MAX_EVENTS, namedNotes, PPQ, stringNumber, stringsOf, uid, validateProject } from './model.js';
+import { pretty, spellPitch } from './theory.js';
 import { isBassTuning } from './timbre.js';
 
 // White space on the staff is for legibility. Event ticks are always the
@@ -50,34 +50,54 @@ function pitch(note, bass) {
 
 function groupTriplets(parts) {
   for (let i = 0; i < parts.length; i++) {
-    const a = parts[i], b = parts[i + 1], c = parts[i + 2];
-    if (!a.triplet) continue;
-    if (b?.triplet && a.bar === b.bar) {
-      if (a.ticks === b.ticks && c?.triplet && a.ticks === c.ticks && a.bar === c.bar) {
-        a.group = 3;
-        i += 2;
-        continue;
-      }
-      if (a.ticks === b.ticks * 2 || b.ticks === a.ticks * 2) {
-        a.group = 2;
-        i++;
-        continue;
-      }
+    const first = parts[i];
+    if (!first.triplet) continue;
+    // Close the shortest complete 3:2 group, including swing (2 + 1)
+    // and subdivided beats (1 + 1 + ½ + ½). Never span a barline.
+    let ticks = 0;
+    first.group = 1;
+    for (let j = i; j < Math.min(i + 4, parts.length); j++) {
+      const p = parts[j];
+      if (!p.triplet || p.bar !== first.bar) break;
+      ticks += p.ticks;
+      if (!Number.isInteger(Math.log2(ticks / 3))) continue;
+      first.group = j - i + 1;
+      i = j;
+      break;
     }
-    a.group = 1;
   }
+}
+
+function barFragment(ticks, beatTicks, position) {
+  // In 6/8, 9/8 and 12/8 expose dotted-quarter beats with ties instead
+  // of hiding the second pulse inside a half note. Preserve complete
+  // dotted values and single triplets that fit within the bar.
+  if (beatTicks !== PPQ * 1.5) return ticks;
+  const remaining = beatTicks - position % beatTicks;
+  if (ticks <= remaining) return ticks;
+  if (ticks % beatTicks === 0 && remaining === beatTicks && symbols.some(s => s.ticks === ticks)) return ticks;
+  if (symbols.some(s => s.triplet && s.ticks === ticks)) return ticks;
+  return remaining;
 }
 
 export function scorePlan(project) {
   const { beatTicks, barTicks } = playbackPlan(project);
   const bass = isBassTuning(project.settings), parts = [];
+  const strings = stringsOf(project.settings).reverse().map(s => ({
+    number: stringNumber(project.settings, s.id), name: pretty(spellPitch(s.open, project.settings)),
+  }));
   let tick = 0;
   const events = project.events.map((event, index) => {
     const pitches = namedNotes(event, project.settings).map(note => pitch(note, bass));
+    // Read the original string IDs. Pitch alone cannot distinguish two
+    // unison strings, an alternate tuning or a capo.
+    const tab = event.notes.map(n => ({ string: stringNumber(project.settings, n.stringId), fret: n.fret }))
+      .sort((a,b) => a.string - b.string);
     const start = tick, end = start + event.duration, fragments = [];
     while (tick < end) {
       const room = barTicks - tick % barTicks;
-      for (const symbol of spellDuration(Math.min(end - tick, room))) {
+      const fragment = barFragment(Math.min(end - tick, room), beatTicks, tick);
+      for (const symbol of spellDuration(fragment)) {
         const part = { ...symbol, start: tick, bar: Math.floor(tick / barTicks) + 1, index, pitches,
           tieIn: pitches.length > 0 && tick > start, tieOut: pitches.length > 0 && tick + symbol.ticks < end };
         fragments.push(part);
@@ -87,10 +107,10 @@ export function scorePlan(project) {
     }
     return { id: event.id, index, start, bar: fragments[0].bar, pulse: 1 + Math.floor(start % barTicks / beatTicks),
       offset: start % barTicks % beatTicks, duration: event.duration, locked: event.locked,
-      pitches, fragments };
+      pitches, tab, fragments };
   });
   groupTriplets(parts);
-  return { events, parts, bass, meter: project.settings.meter, barTicks, beatTicks, ticks: tick };
+  return { events, parts, strings, bass, meter: project.settings.meter, barTicks, beatTicks, ticks: tick };
 }
 
 export function rhythmEdit(project, action, ticks, range) {
