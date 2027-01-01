@@ -20,6 +20,7 @@ export async function handChecks(browser, origin, { output } = {}) {
       p.selectedId = p.events[0].id;
       localStorage.setItem('tonedef.current.v2', JSON.stringify(p));
       localStorage.setItem('tonedef.workspace.mode.v3', 'practice');
+      localStorage.setItem('tonedef.large-print.v1', 'on');
       return JSON.stringify(p);
     });
     await page.reload();

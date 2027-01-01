@@ -146,6 +146,15 @@ function findHomeNote() {
   // A real focus move makes the example playable with Enter and arrow keys.
   node.focus({ preventScroll: true });
   node.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+  // On a phone, keep the short instruction and the fret together whenever
+  // both fit between the fixed navigation bars.
+  const jumps = $('.workspace-jumps')?.getBoundingClientRect();
+  const feedback = $('#learning-feedback')?.getBoundingClientRect();
+  if (feedback && jumps?.height) {
+    const shift = $('.topbar').getBoundingClientRect().bottom + 8 - feedback.top;
+    if (shift > 0 && node.getBoundingClientRect().bottom + shift + 8 <= jumps.top)
+      window.scrollBy({ top: -shift, behavior: 'instant' });
+  }
 }
 function firstSteps() {
   const p = defaultProject(); p.title = 'First steps';

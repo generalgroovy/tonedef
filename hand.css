@@ -51,3 +51,12 @@ dialog:has(#hand-guide) .modal-close { min-height: 44px; min-width: 44px; }
   .hand-bar { border-left: 4px solid CanvasText; width: 0; }
   .hand-dot, .hand-list strong span { border: 1px solid CanvasText; }
 }
+body.large-print #hand-guide :is(p,h3,button,label,summary,select,.hand-list) {
+  font-size: 1.1rem; line-height: 1.5;
+}
+body.large-print #hand-guide .hand-board { font-size: 1rem; grid-auto-rows: 2rem; }
+body.large-print #hand-guide .hand-dot,
+body.large-print #hand-guide .hand-list strong span { font-size: 1rem; width: 1.65rem; height: 1.65rem; }
+@media (max-width: 420px) {
+  body.large-print #hand-guide .hand-list li { grid-template-columns: 1fr; gap: 2px; padding-block: 8px; }
+}
