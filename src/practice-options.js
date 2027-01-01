@@ -1,6 +1,7 @@
 import {
   clone, defaultPracticeOptions, SCHEMA, stringsOf, validateProject,
 } from "./model.js";
+import { generateBuildUp } from './build-up.js';
 import { generate, seededRandom } from "./generator.js";
 import { maskFor, mod, pcsFor, SCALE_DEFS } from "./theory.js";
 
@@ -21,10 +22,11 @@ function subset(values, count, random) {
  * Fixed key/shape, count, string pool and grouping are never relaxed to make a
  * candidate succeed. Failed choices are atomic. Set advanceSeed:false to replay.
  */
-export function practiceGenerate(project, { advanceSeed = true } = {}) {
+export function practiceGenerate(project, { advanceSeed = true, ladderAction } = {}) {
   validateProject(project);
   if (typeof advanceSeed !== "boolean") throw Error("advanceSeed must be on or off.");
   const practice = project.practice ?? defaultPracticeOptions();
+  if (practice.ladder) return generateBuildUp(project, ladderAction ?? (advanceSeed ? 'next' : 'replay'));
   const seed = advanceSeed ? project.settings.seed % 2147483646 + 1 : project.settings.seed;
   const random = seededRandom(seed);
   const eligible = stringsOf(project.settings)

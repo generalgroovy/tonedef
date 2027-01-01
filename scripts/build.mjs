@@ -5,7 +5,7 @@ import path from "node:path";
 // Every published byte must be intentional. Never recursively copy a source
 // directory containing local experiments or package an old file left in dist.
 const modules = [
-  "analysis-context", "app", "archive-view", "audio", "check-note", "exercises", "expression", "fingering", "fingering-view", "focused-practice",
+  "analysis-context", "app", "archive-view", "audio", "build-up", "build-up-view", "check-note", "combinations", "exercises", "expression", "fingering", "fingering-view", "focused-practice",
   "fretboard", "generation", "generation-worker", "generator", "hand", "hand-profile", "help", "interval-view", "journal-store", "layout", "learning",
   "midi", "model", "notation", "note-input", "note-state", "pitch", "practice-coach", "practice-history", "practice-journal", "practice-options", "practice-ranges",
   "practice-view", "practice", "print-score", "project-storage", "projects", "range-controls", "recall-round",

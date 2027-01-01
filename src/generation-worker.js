@@ -4,7 +4,7 @@ self.onmessage = ({ data }) => {
   try {
     const result =
       data.mode === "practice"
-        ? practiceGenerate(data.project, { advanceSeed: data.advanceSeed ?? true })
+        ? practiceGenerate(data.project, { advanceSeed: data.advanceSeed ?? true, ladderAction: data.ladderAction })
         : data.mode === "randomize"
         ? randomize(data.project)
         : { project: generate(data.project), changed: [] };

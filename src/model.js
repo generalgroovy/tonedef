@@ -1,3 +1,4 @@
+import { ladderProblem } from './combinations.js';
 import {
   COLORS,
   maskFor,
@@ -195,7 +196,32 @@ export const PRESETS = {
 };
 export const uid = () =>
   globalThis.crypto?.randomUUID?.() ?? `n-${Date.now()}-${Math.random()}`;
-export const clone = (value) => structuredClone(value);
+// A dense project contains over 1,600 small objects. Copy the ordinary
+// project data directly, keeping shared references within the copy and
+// allowing every draft to be edited independently. Delegate unusual values
+// to structuredClone so extension data keeps its native semantics.
+const useNativeClone = Symbol();
+function copyProjectData(source, seen) {
+  if (seen.has(source)) return seen.get(source);
+  const array = Array.isArray(source);
+  if (!array && Object.getPrototypeOf(source) !== Object.prototype) throw useNativeClone;
+  const copy = array ? new Array(source.length) : {};
+  seen.set(source, copy);
+  for (const key of Object.keys(source)) {
+    if (key === "__proto__") throw useNativeClone;
+    const value = source[key];
+    if (typeof value === "function" || typeof value === "symbol") throw useNativeClone;
+    copy[key] = value && typeof value === "object" ? copyProjectData(value, seen) : value;
+  }
+  return copy;
+}
+export function clone(value) {
+  if (value?.version === 2 && Array.isArray(value.events)) {
+    try { return copyProjectData(value, new Map()); }
+    catch (error) { if (error !== useNativeClone) throw error; }
+  }
+  return structuredClone(value);
+}
 export function defaultSettings() {
   return { ...Object.fromEntries(
     Object.entries(SCHEMA).map(([id, def]) => [id, def.value]),
@@ -229,6 +255,7 @@ export function practiceOptionsProblem(options) {
       options.stringIds.length > 12 || new Set(options.stringIds).size !== options.stringIds.length ||
       options.stringIds.some(id => typeof id !== "string" || !/^s(?:[0-9]|1[01])$/.test(id)))
     return "Choose at least one practice string, without duplicates.";
+  if (options.ladder !== undefined) return ladderProblem(options.ladder);
   return null;
 }
 export function emptyEvent(kind = "chord", duration = 384) {
@@ -384,7 +411,9 @@ export function validateProject(p) {
       (e.kind === "rest" && e.notes.length)
     )
       throw Error("Too many notes for this event.");
-    const used = new Set();
+    // At most twelve physical strings. One bit per string avoids building
+    // a separate Set for every chord on every edit.
+    let used = 0;
     for (const n of e.notes) {
       if (
         typeof n.id !== "string" ||
@@ -393,18 +422,20 @@ export function validateProject(p) {
       )
         throw Error("Notes need unique IDs.");
       noteIds.add(n.id);
+      const stringIndex = typeof n.stringId === "string" && /^s(?:[0-9]|1[01])$/.test(n.stringId)
+        ? Number(n.stringId.slice(1)) : -1;
       if (
-        typeof n.stringId !== "string" ||
-        !/^s(?:[0-9]|1[01])$/.test(n.stringId) ||
-        Number(n.stringId.slice(1)) >= p.settings.stringCount ||
+        stringIndex < 0 ||
+        stringIndex >= p.settings.stringCount ||
         !Number.isInteger(n.fret) ||
         n.fret < p.settings.capo ||
         n.fret > p.settings.fretCount
       )
         throw Error("A note lies outside the instrument.");
-      if (used.has(n.stringId))
+      const stringBit = 1 << stringIndex;
+      if (used & stringBit)
         throw Error("A chord can sound only one fret on each string.");
-      used.add(n.stringId);
+      used |= stringBit;
       if (
         n.spelling !== undefined &&
         parseNote(n.spelling)?.midi !== midiOf(n, p.settings)
@@ -418,7 +449,11 @@ export function validateProject(p) {
 }
 export function importProject(text) {
   if (text.length > 500000) throw Error("Project file exceeds 500 KB.");
-  const raw = JSON.parse(text);
+  return readParsedProject(JSON.parse(text));
+}
+// Consume a freshly decoded JSON object. Both project files and history
+// backups need exactly the same in-place migration and validation.
+export function readParsedProject(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw))
     throw Error("Project JSON must contain a project object.");
   if (raw.version === 1) {
@@ -721,9 +756,13 @@ export class History {
   }
   commit(next) {
     validateProject(next);
-    this.past.push(clone(this.project));
+    // If even one extension field cannot be copied, leave both stacks and
+    // the current project intact.
+    const incoming = clone(next);
+    const previous = clone(this.project);
+    this.past.push(previous);
     if (this.past.length > 80) this.past.shift();
-    this.project = clone(next);
+    this.project = incoming;
     this.future = [];
   }
   undo() {

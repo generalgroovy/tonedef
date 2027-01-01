@@ -1,3 +1,4 @@
+import { buildUpControls } from './build-up-view.js';
 import { windowTrack, valueSlider } from './range-controls.js';
 import { defaultPracticeOptions } from './practice-options.js';
 import { stringNumber, stringsOf } from './model.js';
@@ -34,14 +35,18 @@ export function practiceControls(project, {field, keyFields, recipes, ranges, co
   const activeRules = rules.filter(Boolean);
   const summary = activeRules.length ? ` · ${activeRules.slice(0,2).join(' · ')}${activeRules.length > 2 ? ` · +${activeRules.length-2}` : ''}` : '';
   const reach = ['allowOpen', ...(singleNotes ? ['maxLeap','repeatNotes'] : ['maxSpan']), 'restRate','inKey','lowPitch','highPitch', ...(!singleNotes || s.generationType === 'arpeggio' ? ['chordVocabulary'] : [])];
+  const strings = `<fieldset class="practice-strings"><legend>${!p.ladder && p.stringsRandom ? 'Choose from these strings' : 'Strings'} <small>low → high</small></legend><div class="string-choices">${stringsOf(s).map(string => `<button id="practice-string-${string.id}" data-practice-string="${string.id}" aria-pressed="${p.stringIds.includes(string.id)}" ${string.enabled ? '' : 'disabled'} aria-label="Use string ${stringNumber(s,string.id)}, ${escape(pretty(spellPitch(string.open,s)))}"><strong>${escape(pretty(spellPitch(string.open,s)).replace(/-?\d+$/,''))}</strong><small>${stringNumber(s,string.id)}</small></button>`).join('')}</div>${p.ladder?'':random('stringsRandom','strings')}${!p.ladder && p.stringsRandom ? bounds('strings','Fewest strings','Most strings',12) : ''}</fieldset>`;
+  const transport = `<div class="practice-row"><div class="practice-value">${field('tempo','Speed · bpm')}${valueSlider('setting-tempo','speed',s.tempo,30,240)}</div>${field('loop','Repeat')}</div>${playback}${coach}`;
+  if (p.ladder) return recipes + buildUpControls(project, {
+    field, keyFields, ranges, strings, transport, rhythmDetail, busy, errorText,
+  });
   return `${recipes}<div class="practice-key">${keys}${random('keyRandom','key')}${random('modeRandom','scale')}</div>
-    <button id="practice-new" class="primary practice-new" data-action="practice" ${busy?'disabled':''}>New pattern</button>${busy?'<button data-action="cancel-generation">Cancel</button>':''}${errorText?`<p id="practice-error" class="practice-error" role="alert">${escape(errorText)}</p>`:''}${resultText?`<p class="practice-result" role="status">${escape(resultText)}</p>`:''}
-    <div class="practice-row"><div class="practice-value">${field('tempo','Speed · bpm')}${valueSlider('setting-tempo','speed',s.tempo,30,240)}</div>${field('loop','Repeat')}</div>
-    ${playback}${coach}
+    <div class="practice-actions"><button id="practice-new" class="primary practice-new" data-action="practice" ${busy?'disabled':''}>New pattern</button><button id="build-up" data-ladder-action="on" ${busy?'disabled':''}>Build up</button></div>${busy?'<button data-action="cancel-generation">Cancel</button>':''}${errorText?`<p id="practice-error" class="practice-error" role="alert">${escape(errorText)}</p>`:''}${resultText?`<p class="practice-result" role="status">${escape(resultText)}</p>`:''}
+    ${transport}
     <details id="practice-shape"><summary>Shape next pattern <span>${p.countRandom?'Random length':s.eventCount+' '+unit}</span></summary>${field('generationType','Pattern type')}
     <div class="practice-row"><div class="practice-value">${count}${valueSlider('setting-eventCount','pattern length',s.eventCount,1,64,1,p.countRandom)}</div>${random('countRandom','count')}</div>
     ${p.countRandom ? bounds('count',`Fewest ${unit}`,`Most ${unit}`,64) : ''}
-    <fieldset class="practice-strings"><legend>${p.stringsRandom ? 'Choose from these strings' : 'Strings'} <small>low → high</small></legend><div class="string-choices">${stringsOf(s).map(string => `<button id="practice-string-${string.id}" data-practice-string="${string.id}" aria-pressed="${p.stringIds.includes(string.id)}" ${string.enabled ? '' : 'disabled'} aria-label="Use string ${stringNumber(s,string.id)}, ${escape(pretty(spellPitch(string.open,s)))}"><strong>${escape(pretty(spellPitch(string.open,s)).replace(/-?\d+$/,''))}</strong><small>${stringNumber(s,string.id)}</small></button>`).join('')}</div>${random('stringsRandom','strings')}${p.stringsRandom ? bounds('strings','Fewest strings','Most strings',12) : ''}</fieldset>
+    ${strings}
     ${singleNotes ? `<div class="practice-row"><label for="practice-notesPerString">Notes per string<select id="practice-notesPerString" data-practice="notesPerString" ${p.notesPerStringRandom?'disabled':''}>${Array.from({length:17},(_,n) => `<option value="${n}" ${p.notesPerString===n?'selected':''}>${n || 'Any'}</option>`).join('')}</select></label>${random('notesPerStringRandom','group size')}</div>${p.notesPerStringRandom ? bounds('notesPerString','Fewest per string','Most per string',16) : ''}` : ''}
     ${groupingConflict ? '<div id="practice-grouping-conflict" class="practice-conflict"><p>Chords play strings together. Notes per string needs a single-note pattern.</p><button id="practice-free-strings" data-action="practice-free-strings">Use free string choice</button></div>' : ''}
     ${activeRules.length?`<p class="practice-rule-summary">Active rules${escape(summary)}</p>`:''}

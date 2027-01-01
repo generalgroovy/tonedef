@@ -48,7 +48,7 @@ import { Player, playbackPlan } from "./audio.js";
 import { checkNote } from './check-note.js';
 import { EXERCISE_RECIPES, PRACTICE_GOALS, matchingExercise, SEQUENCE_PATTERNS, RHYTHM_PATTERNS, applyExerciseRecipe } from "./exercises.js";
 import { createGeneration } from './generation.js';
-import { followScore, mountNotation, syncScoreSelection } from './notation.js';
+import { followScore, mountNotation, syncScoreLock, syncScoreSelection } from './notation.js';
 import { createPracticeCoach } from './practice-coach.js';
 import { createPracticeHistory } from './practice-history.js';
 import { previewFingering } from './fingering-view.js';
@@ -56,6 +56,7 @@ import { createFocusedPractice, stepGuide, passageLabel } from './focused-practi
 import { installExpression } from "./expression.js";
 import { mountWorkspace, revealPanel, workspaceMode, simpleWorkspace, openInstrument, instrumentOpen, instrumentSection, workspaceSurface } from "./workspace.js";
 import { learningView, learningPitches, learningFeedback } from "./learning.js";
+import { changeLadder } from './build-up.js';
 import { practiceControls } from "./practice-view.js";
 import { defaultPracticeOptions } from "./practice-options.js";
 import { intervalWorkspace } from "./interval-view.js";
@@ -360,17 +361,26 @@ function persist() {
 // Store passage choices alongside the in-memory history objects only. Opening
 // a check or applying a suggestion can now be undone without losing the loop.
 const historyRanges = new WeakMap();
+// A reversible selection or lock change has exactly one before-snapshot.
+// Reuse the board on Undo and Redo only on the same practice surface.
+const practiceEdges = new WeakMap();
 function navigateHistory(action) {
   if (!(action === 'undo' ? history.past : history.future).length) return;
   player.stop();
   // A just-reversed action must not keep reporting success over the controls.
   $("#toast")?.remove();
-  historyRanges.set(project(), practiceFocus.range());
+  const before = practiceFocus.range();
+  const edge = practiceEdges.get(action==='undo' ? history.past.at(-1) : project());
+  historyRanges.set(project(), before);
   history[action]();
   const range = historyRanges.get(project());
   if (range) practiceFocus.restore(range);
   persist();
-  render();
+  if (edge && before.min===range?.min && before.max===range.max && canPatchPractice(edge)) {
+    expression.stop();
+    lessonPlayer.stop();
+    patchPractice(edge);
+  } else render();
 }
 function commit(next, message, practiceRange, update = render) {
   const started = performance.now();
@@ -385,41 +395,61 @@ function commit(next, message, practiceRange, update = render) {
   $("#app").dataset.editMs = (performance.now() - started).toFixed(2);
   if (message && saved) notify(message);
 }
-// Preserve the regular validation, history and storage path. Selecting a
-// Practice step changes just the guide, highlighting and edit controls.
+function canPatchPractice(edge) {
+  return workspaceMode()==='practice' && !instrumentOpen() && !recall.active() &&
+    !generation.busy && !$('#practice-error,.practice-result') && current() &&
+    (edge!=='lock' || !project().practice?.ladder);
+}
+function patchPractice(edge) {
+  const song = project(), step = current(), index = song.events.indexOf(step);
+  const control = document.activeElement?.id;
+  const old = $('.timeline .event-card.active');
+  old?.classList.remove('active');
+  old?.setAttribute('aria-pressed','false');
+  const card = document.getElementById('simple-event-' + index);
+  card.classList.add('active');
+  card.setAttribute('aria-pressed','true');
+  const keep = $('.simple-pattern-actions [data-action="lock-event"]');
+  keep.setAttribute('aria-pressed',String(step.locked));
+  keep.textContent = step.locked ? 'Release step' : 'Keep step';
+  $('[data-action="undo"]').disabled = !history.past.length;
+  $('[data-action="redo"]').disabled = !history.future.length;
+  if (edge==='lock') {
+    card.querySelector('.event-time').textContent = String(index+1) + (step.locked ? ' ▣' : '');
+    syncScoreLock(song,index);
+  } else {
+    refreshPlayingBoard();
+    updatePracticePlayback();
+    if ($('#pattern-notation')?.open) syncScoreSelection(song);
+    if (control === 'step-next' || control === 'step-previous') {
+      const button = document.getElementById(control);
+      (button.disabled ? $('#step-hear') : button).focus({preventScroll:true});
+    }
+  }
+}
+function commitPractice(next, edge) {
+  if (!canPatchPractice(edge)) return commit(next);
+  expression.stop();
+  lessonPlayer.stop();
+  commit(next, '', null, () => {
+    practiceEdges.set(history.past.at(-1),edge);
+    patchPractice(edge);
+  });
+}
+function toggleLock() {
+  const p = project();
+  const events = p.events.map(e => e.id===p.selectedId ? {...e,locked:!e.locked} : e);
+  commitPractice({...p,events},'lock');
+}
 function selectStep(index, fromCard) {
   const song = project(), step = song.events[index];
   if (!step) return;
   const next = { ...song, selectedId: step.id };
   if (fromCard) next.settings = { ...song.settings, append: false,
     editorMode: step.kind === 'rest' ? song.settings.editorMode : step.kind };
-  const inPlace = workspaceMode() === 'practice' && !instrumentOpen() && !recall.active() &&
-    !generation.busy && !$('#practice-error,.practice-result') && current() &&
-    next.settings.editorMode === song.settings.editorMode && next.settings.append === song.settings.append;
-  if (!inPlace) return commit(next);
-  const control = document.activeElement?.id;
-  expression.stop();
-  lessonPlayer.stop();
-  commit(next, '', null, () => {
-    const old = $('.timeline .event-card.active');
-    old?.classList.remove('active');
-    old?.setAttribute('aria-pressed', 'false');
-    const card = document.getElementById('simple-event-' + index);
-    card.classList.add('active');
-    card.setAttribute('aria-pressed','true');
-    const keep = $('.simple-pattern-actions [data-action="lock-event"]');
-    keep.setAttribute('aria-pressed', String(step.locked));
-    keep.textContent = step.locked ? 'Release step' : 'Keep step';
-    $('[data-action="undo"]').disabled = false;
-    $('[data-action="redo"]').disabled = true;
-    refreshPlayingBoard();
-    updatePracticePlayback();
-    if ($('#pattern-notation')?.open) syncScoreSelection(project());
-    if (control === 'step-next' || control === 'step-previous') {
-      const button = document.getElementById(control);
-      (button.disabled ? $('#step-hear') : button).focus({preventScroll:true});
-    }
-  });
+  if (next.settings.editorMode!==song.settings.editorMode || next.settings.append!==song.settings.append)
+    return commit(next);
+  commitPractice(next,'selection');
 }
 function attempt(fn) {
   try {
@@ -724,8 +754,9 @@ function exercisePanel() {
   const p = project(), s = p.settings;
   if (simpleWorkspace()) {
     const keyFields = `<div class="simple-key-fields">${field('tonic','Home note')}${collectionControl()}</div>`;
-    const matched = matchingExercise(s), goal = PRACTICE_GOALS[matched?.id];
-    const recipes = `<div class="practice-goal"><label for="exercise-recipe">Practice goal<select id="exercise-recipe"><option value="" ${matched?'':'selected'} disabled>Custom pattern</option>${['Start here','Build fluency','Stretch your control'].map(group=>`<optgroup label="${group}">${EXERCISE_RECIPES.filter(r=>PRACTICE_GOALS[r.id].group===group).map(r=>`<option value="${r.id}" ${matched?.id===r.id?'selected':''}>${esc(r.label)}</option>`).join('')}</optgroup>`).join('')}</select></label><p class="practice-aim">${esc(goal?.aim ?? 'Use the current pattern or pick a goal to make a new one.')}</p>${goal?`<details id="practice-goal-guide"><summary>Practice guide</summary><p>${esc(goal.cue)}</p><p>${esc(goal.stretch)}</p><p>These rules shape the next New pattern. Your saved pattern stays until you generate; kept steps keep their notes and rhythm.</p></details>`:''}</div>`;
+    const building = workspaceMode()==='practice' && !!p.practice?.ladder;
+    const matched = building ? null : matchingExercise(s), goal = PRACTICE_GOALS[matched?.id];
+    const recipes = `<div class="practice-goal"><label for="exercise-recipe">Practice goal<select id="exercise-recipe"><option value="" ${matched||building?'':'selected'} disabled>Custom pattern</option><option value="build-up" ${building?'selected':''}>Build up note by note</option>${['Start here','Build fluency','Stretch your control'].map(group=>`<optgroup label="${group}">${EXERCISE_RECIPES.filter(r=>PRACTICE_GOALS[r.id].group===group).map(r=>`<option value="${r.id}" ${matched?.id===r.id?'selected':''}>${esc(r.label)}</option>`).join('')}</optgroup>`).join('')}</select></label><p class="practice-aim">${building ? 'Start small. Repeat an order until it feels easy, then try the next one.' : esc(goal?.aim ?? 'Play this pattern or choose Build up to start with just two notes.')}</p>${goal?`<details id="practice-goal-guide"><summary>Practice guide</summary><p>${esc(goal.cue)}</p><p>${esc(goal.stretch)}</p><p>These rules shape the next New pattern. Your saved pattern stays until you generate; kept steps keep their notes and rhythm.</p></details>`:''}</div>`;
     return `<section class="panel exercise-panel" aria-label="${workspaceMode()==='learn'?'Learning':'Practice choices'}">${workspaceMode()==='learn'
       ? `${learningView(s,learningTopic,{keyFields:field('tonic','Home note'),collectionControl:collectionControl(),degree:learningDegree,first:learningFirst,last:learningLast})}<button id="learn-practice" data-workspace-mode="practice">Make a pattern →</button>`
       : practiceControls(p,{field,keyFields,recipes,playback:practiceFocus.view(),coach:practiceCoach.view(),ranges:practiceRangesView(s),...generation.state()})}</section>`;
@@ -911,18 +942,29 @@ function setSetting(id, value) {
   next.settings[id] = value;
   commit(next);
 }
-function runGeneration(mode) {
+function runGeneration(mode, ladderAction) {
   player.stop();
   const origin = document.activeElement?.id;
   generation.run(mode, () => {
     if (document.activeElement === document.body || document.activeElement?.id === origin)
-      document.getElementById(origin)?.focus({ preventScroll: true });
-  });
+      (document.getElementById(origin) ?? (ladderAction ? $('#practice-new') : null))?.focus({ preventScroll: true });
+  }, ladderAction);
 }
 document.addEventListener("click", (event) => {
   const target = event.target.closest("button");
   if (!target) return;
   attempt(() => {
+    if (target.dataset.ladderAction) {
+      const action = target.dataset.ladderAction;
+      if (action==='on' || action==='off') {
+        commit(changeLadder(project(),action));
+        $(action==='on' ? '#ladder-level' : '#build-up')?.focus();
+      } else if (action==='jump') {
+        const input=$('#ladder-rank');
+        if (input.reportValidity()) runGeneration('practice',input.valueAsNumber);
+      } else runGeneration('practice',action);
+      return;
+    }
     if (target.dataset.action === 'learn-find') { findHomeNote(); return; }
     if (target.dataset.action === 'check-note') {
       if (target.id === 'check-note') $('#simple-menu > summary')?.focus({preventScroll:true});
@@ -1106,8 +1148,8 @@ document.addEventListener("click", (event) => {
     } else if (action === "help" && simpleWorkspace()) openModal(
       '<h2>Getting started</h2><ol>' +
       '<li><strong>Learn</strong> lets you hear a note and find it on the neck. Each row is a string. Tap a space to play it. To compare with your instrument, open <strong>More → Check a note</strong>. The microphone is optional.</li>' +
-      '<li><strong>Practice</strong> starts with a ready pattern. Press Play. Try it slowly on your instrument, one step at a time.</li>' +
-      '<li>Open <strong>Passage & fingering</strong> to work on a few steps and see where your fingers go. Under Pattern, open <strong>Sheet music & rhythm</strong> to see tab or print a copy.</li>' +
+      '<li><strong>Practice</strong> starts with a ready pattern. Press Play. Choose <strong>Build up → Make pattern</strong> to start with two notes. Add a note when you feel ready.</li>' +
+      '<li>Open <strong>Passage & fingering</strong> to work on a few steps and see where your fingers go. Under Pattern, open <strong>Sheet music & rhythm</strong> for tab, step-by-step words or a printout.</li>' +
       '<li>Use <strong>Check your progress</strong> to save a self-check. In <strong>Challenge yourself</strong> you can save missed questions.</li></ol>' +
       '<p><strong>Studio</strong> is for writing music and exploring chords. <strong>Instrument</strong> changes tuning, sound and display. <strong>More</strong> has larger text, Swipe to scroll, projects and backups.</p>' +
       '<p>Arrow keys move between notes. Hold Enter or Space to hear one. Escape stops sound. Ctrl or Command + Z undoes an edit.</p>');
@@ -1161,11 +1203,7 @@ document.addEventListener("click", (event) => {
         if (e.kind !== "rest") p.settings.editorMode = e.kind;
         p.settings.append = false;
       });
-    else if (action === "lock-event")
-      mutate((p) => {
-        const e = p.events.find((e) => e.id === p.selectedId);
-        e.locked = !e.locked;
-      });
+    else if (action === "lock-event") toggleLock();
     else if (action === "delete-event")
       mutate((p) => {
         const i = p.events.findIndex((e) => e.id === p.selectedId);
@@ -1212,11 +1250,17 @@ document.addEventListener("contextmenu", (event) => {
 document.addEventListener("change", (event) => {
   const el = event.target;
   attempt(() => {
+    if (el.dataset.ladder) {
+      const value = el.dataset.ladder==='kind' ? el.value : el.value==='' ? null : Number(el.value);
+      commit(changeLadder(project(),el.dataset.ladder,value));
+      return;
+    }
     if (el.id === 'learn-chord-root') { learningDegree = Number(el.value); learningFirst = null; learningLast = null; render(); return; }
     if (el.dataset.intervalEnd !== undefined) { intervalPair[Number(el.dataset.intervalEnd)] = Number(el.value); render(); return; }
     if (el.dataset.practice) {
       mutate(p=> { p.practice ??= defaultPracticeOptions(); p.practice[el.dataset.practice]=el.type==='checkbox'?el.checked:Number(el.value); });
     } else if (el.id === 'exercise-recipe' && el.value) {
+      if (el.value==='build-up') { commit(changeLadder(project(),'on')); return; }
       commit(applyExerciseRecipe(project(), el.value), simpleWorkspace() ? 'Goal ready. Choose New pattern to use these rules. Undo restores your previous setup.' : 'Recipe ready. Generate when you are ready; existing notes are unchanged.');
     } else if (el.dataset.setting) {
       const id = el.dataset.setting,

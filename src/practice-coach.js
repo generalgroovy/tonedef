@@ -1,4 +1,6 @@
 import { clone, midiOf, stringsOf } from './model.js';
+import { levelNumber, buildUpPlan } from './build-up.js';
+import { LEVELS } from './combinations.js';
 import { passageEvents } from './focused-practice.js';
 import { esc } from './ui.js';
 
@@ -57,6 +59,13 @@ export function createPracticeCoach({ project, range, changeTempo, finish, histo
     session = practiceSessionStep(session, 'sync', p.settings.tempo);
     return passage;
   }
+  function nextChallenge() {
+    const p = project(), rule = p.practice?.ladder;
+    if (session.streak<3 || !rule || !rule.rank) return '';
+    const level = levelNumber(rule);
+    if (!level || level===LEVELS.length || !buildUpPlan(p).current) return '';
+    return `<button id="coach-harder" data-ladder-action="harder">Try level ${level+1} →</button>`;
+  }
   function content() {
     const p = sync(), tempo = p.settings.tempo;
     return `<p class="practice-timing">${esc(practiceTiming(p))}</p>${session.active ? `
@@ -67,6 +76,7 @@ export function createPracticeCoach({ project, range, changeTempo, finish, histo
         <button id="coach-clean" data-coach="clean">Clean pass</button>
         <button id="coach-retry" data-coach="retry">Needs work</button>
         ${session.streak>=3 && tempo<240 ? `<button id="coach-faster" data-coach="faster">Try ${Math.min(240,tempo+5)} bpm →</button>` : ''}
+        ${nextChallenge()}
         ${tempo>30 ? '<button id="coach-slower" data-coach="slower">Slower −5 bpm</button>' : ''}
       </div>
       <small>${session.passes} clean · ${session.attempts.length - session.passes} marked “Needs work”${session.best?` · three-pass best ${session.best} bpm`:''}</small>`
@@ -78,7 +88,7 @@ export function createPracticeCoach({ project, range, changeTempo, finish, histo
         ${session.active || lastRated ? `<button id="coach-end" data-coach="end">${lastRated ? 'Discard' : 'End session'}</button>` : ''}
         <button id="coach-history" data-coach="history">Practice history</button>
       </div>
-      <p class="coach-disclaimer">You judge each pass. ToneDef does not listen. Save before reloading.</p>`;
+      <p class="coach-disclaimer">You judge each pass. Self-checks use your ratings. Save before reloading.</p>`;
   }
   function summary() {
     return 'Check your progress' + (session.active ? ' · session active' : lastRated ? ' · unsaved' : ' & history');

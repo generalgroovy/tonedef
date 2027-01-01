@@ -12,6 +12,7 @@ function choicesLabel({ project, choices }) {
 }
 
 function successMessage(mode, data, original) {
+  if (mode === 'practice' && data.choices?.rank) return `Pattern ${data.choices.rank} of ${data.choices.total}. Press Play to hear it.`;
   if (mode === 'practice') return 'Pattern ready. Press Play to hear it.';
   if (mode === 'variation') return 'New variation. Constraints and locked events kept.';
   if (mode === 'randomize') {
@@ -38,7 +39,7 @@ export function createGeneration({ project, commit, refresh, notify, createWorke
       errorText: error && error.snapshot === snapshot ? error.text : '',
     };
   }
-  function run(mode, restoreFocus = () => {}) {
+  function run(mode, restoreFocus = () => {}, ladderAction) {
     cancel();
     error = null;
     const original = project(), baseline = JSON.stringify(original);
@@ -67,7 +68,7 @@ export function createGeneration({ project, commit, refresh, notify, createWorke
           done('Nothing changed. Enable a randomization checkbox or pattern content to explore a variation.');
           return;
         }
-        if (mode === 'practice' && data.choices) result = { snapshot, text: choicesLabel(data) };
+        if (mode === 'practice' && data.choices) result = data.choices.rank ? null : { snapshot, text: choicesLabel(data) };
         commit(data.project, successMessage(mode, data, original));
         restoreFocus();
       } catch (problem) {
@@ -78,7 +79,7 @@ export function createGeneration({ project, commit, refresh, notify, createWorke
       const request = pending = createWorker();
       request.onmessage = ({ data }) => finish(request, data);
       request.onmessageerror = request.onerror = () => finish(request);
-      request.postMessage({ mode: mode === 'variation' ? 'generate' : mode, project: candidate });
+      request.postMessage({ mode: mode === 'variation' ? 'generate' : mode, project: candidate, ladderAction });
     } catch {
       cancel();
       done('Pattern generation could not start. Your music is unchanged. Try again.', true);

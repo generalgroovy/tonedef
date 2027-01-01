@@ -40,7 +40,11 @@ function placeLearningFeedback() {
   if (stackedLearning.matches) board.insertBefore(feedback, board.querySelector('.learning-strip') ?? board.querySelector('.board-scroll'));
   else exercise.insertBefore(feedback, exercise.querySelector('#learning-info'));
 }
-stackedLearning.addEventListener('change',placeLearningFeedback);
+stackedLearning.addEventListener('change',()=>{
+  placeLearningFeedback();
+  const choices=document.getElementById('simple-exercise');
+  if (choices) choices.tabIndex=stackedLearning.matches ? -1 : 0;
+});
 let gesture = null;
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(layout)); }
@@ -367,7 +371,7 @@ function mountSimple(grid, configuration, muted) {
   document.querySelector('#settings-panel')?.remove();
   for (const [id,label,content] of nodes) {
     const panel = document.createElement('section'); panel.className = 'simple-panel'; panel.dataset.panel = id;
-    panel.id = 'simple-'+id; panel.tabIndex = id==='exercise'?0:-1;
+    panel.id = 'simple-'+id; panel.tabIndex = id==='exercise' && !stackedLearning.matches ? 0 : -1;
     panel.setAttribute('aria-labelledby',`panel-title-${id}`);
     const heading = document.createElement(id === 'fretboard' ? 'h1' : 'h2'); heading.id = `panel-title-${id}`; heading.textContent = label;
     content.querySelector(':scope > h1.sr-only')?.remove();
@@ -396,6 +400,25 @@ function updateJumpState() {
 }
 window.addEventListener('scroll',()=>{ if (!jumpFrame) jumpFrame=requestAnimationFrame(updateJumpState); },{passive:true});
 window.addEventListener('resize',updateJumpState);
+
+// Close More when tabbing out of it. On short screens the browser may
+// scroll a focused field directly underneath the fixed navigation bars.
+document.addEventListener('focusin',event=>{
+  const target=event.target;
+  const menu=document.getElementById('simple-menu');
+  if (menu?.open && !menu.contains(target)) menu.open=false;
+  if (!stackedLearning.matches || !target.closest('.simple-panel') ||
+      !target.matches('input,button,select,summary,a,textarea,[role="slider"]')) return;
+  requestAnimationFrame(()=>{
+    if (document.activeElement!==target || !target.matches(':focus-visible') || !stackedLearning.matches) return;
+    const rect=target.getBoundingClientRect();
+    const top=document.querySelector('.topbar').getBoundingClientRect().bottom+5;
+    const bottom=document.querySelector('.workspace-jumps')?.getBoundingClientRect().top-5;
+    if (rect.height>bottom-top || !rect.height) return;
+    const shift=rect.top<top ? rect.top-top : rect.bottom>bottom ? rect.bottom-bottom : 0;
+    if (shift) window.scrollBy({top:shift,behavior:'instant'});
+  });
+});
 document.addEventListener('click',e=>{
   const menu = document.getElementById('simple-menu');
   if (menu?.open && (!menu.contains(e.target) || e.target.closest('button'))) menu.open = false;

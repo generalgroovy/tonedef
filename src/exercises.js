@@ -89,5 +89,6 @@ export function applyExerciseRecipe(project, id) {
   if (!recipe) throw Error("Choose a supported exercise recipe. Nothing changed.");
   const next = clone(project);
   Object.assign(next.settings, recipe.settings);
+  if (next.practice) delete next.practice.ladder;
   return validateProject(next);
 }

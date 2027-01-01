@@ -69,6 +69,25 @@ export async function selectionProfile(browser, origin, { baseline = false, iter
         return [end, track.scrollLeft];
       });
       assert.ok(far > back + 100, 'Stopping returns to the selected step with tab on');
+      const edits = await page.evaluate(async () => {
+        const board = document.querySelector('#fretboard');
+        const times = [];
+        const before = localStorage.getItem('tonedef.current.v2');
+        for (let i=0;i<6;i++) {
+          await new Promise(resolve=>requestAnimationFrame(resolve));
+          const start=performance.now();
+          document.querySelector(i%2 ? '[data-action="undo"]' : '[data-action="lock-event"]').click();
+          document.body.getBoundingClientRect();
+          times.push(performance.now()-start);
+          if (!board.isConnected || document.querySelector('#score-length').disabled !== (i%2===1))
+            throw Error('Board or score out of sync after edit '+i);
+        }
+        if (before!==localStorage.getItem('tonedef.current.v2')) throw Error('Undo changed the project');
+        times.sort((a,b)=>a-b);
+        return +((times[2]+times[3])/2).toFixed(2);
+      });
+      assert.ok(await svg.evaluate(el=>el.isConnected), 'Keep original staff during edits and Undo');
+      result.editUndoMedianMs=edits;
     }
     assert.deepEqual(errors,[]);
     return result;
