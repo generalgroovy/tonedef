@@ -1,7 +1,6 @@
 import {
   COLORS,
   INTERVALS,
-  DEGREES,
   SCALE_DEFS,
   FIFTHS,
   TONICS,
@@ -42,10 +41,13 @@ import {
 } from "./model.js";
 import { practiceRangesView, installPracticeRanges, changedRange } from "./practice-ranges.js";
 import { installValueSliders, valueSlider } from './range-controls.js';
-import { patternPositions, noteState, noteLegend } from './note-state.js';
+import { noteLegend } from './note-state.js';
+import { createFretboard } from './fretboard.js';
 import { createRecall } from './recall.js';
 import { Player, playbackPlan } from "./audio.js";
 import { EXERCISE_RECIPES, PRACTICE_GOALS, matchingExercise, SEQUENCE_PATTERNS, RHYTHM_PATTERNS, applyExerciseRecipe } from "./exercises.js";
+import { createGeneration } from './generation.js';
+import { mountNotation, followScore } from './notation.js';
 import { createPracticeCoach } from './practice-coach.js';
 import { createPracticeHistory } from './practice-history.js';
 import { previewFingering } from './fingering-view.js';
@@ -55,8 +57,7 @@ import { mountWorkspace, revealPanel, workspaceMode, simpleWorkspace, openInstru
 import { learningView, learningPitches, learningFeedback } from "./learning.js";
 import { practiceControls } from "./practice-view.js";
 import { defaultPracticeOptions } from "./practice-options.js";
-import { chordSegments, selectedInk } from "./layout.js";
-import { intervalWorkspace, signed } from "./interval-view.js";
+import { intervalWorkspace } from "./interval-view.js";
 import { intervalContext } from "./analysis-context.js";
 import { hideHelp, prepareHelp } from "./help.js";
 import { createProjectStorage } from "./project-storage.js";
@@ -69,9 +70,6 @@ const history = new History(initial);
 let tool = "notes",
   showRandom = false,
   toolsTab = "fifths",
-  focusPos = null,
-  hoverPc = null,
-  worker = null,
   pendingInstrument = null,
   pendingInstrumentOrigin = null,
   playingId = null;
@@ -80,8 +78,6 @@ let halfStepLabels = true;
 let learningTopic = 'notes';
 let learningDegree = 0, learningFirst = null, learningLast = null, learningContext = '';
 let lessonKind = 'scale';
-let practiceResult = null;
-let practiceError = null;
 let heardPitch = null;
 let lessonPitches = [];
 let lastRenderedWorkspace = null;
@@ -95,6 +91,7 @@ const playLabel = () => player.running ? '■ Stop' : workspaceMode()==='practic
   : simpleWorkspace() ? '▶ Play pattern' : '▶ Play';
 function showHeardPitch(midi) {
   if (!simpleWorkspace()) return;
+  document.querySelector('.fret.learn-target')?.classList.remove('learn-target');
   heardPitch = Number.isFinite(midi) ? Math.round(midi) : null;
   const output = document.getElementById('expression-readout');
   if (output) output.textContent = heardPitch === null ? '' : pretty(spellPitch(heardPitch,project().settings)) + (project().settings.volume === 0 ? ' · muted' : '');
@@ -123,6 +120,33 @@ function explainAttack(midi) {
     if (focus?.startsWith('learn-pair-')) document.getElementById(focus)?.focus({preventScroll:true});
   }
 }
+function findHomeNote() {
+  if (recall.active() || workspaceMode() !== 'learn') return;
+  const s = project().settings;
+  // Prefer a low fret on a high string so a first example is easy to see.
+  const matches = [...document.querySelectorAll(`.fret[data-pc="${s.tonic}"]`)]
+    .map(node => {
+      const [stringId, fret] = node.dataset.pos.split(':');
+      return { node, stringId, fret: Number(fret) };
+    }).sort((a,b) => a.fret - b.fret);
+  if (!matches.length) {
+    notify('This note is outside the visible frets. Widen the range in Instrument.', true);
+    return;
+  }
+  const { node, stringId, fret } = matches[0], midi = midiOf(matches[0], s);
+  player.stop(); lessonPlayer.stop(); expression.stop();
+  player.audition([midi], s).catch(e => notify(e.message, true));
+  showHeardPitch(midi);
+  explainAttack(midi);
+  node.classList.add('learn-target');
+  const where = fret === s.capo ? (s.capo ? 'at the capo' : 'open string') : 'fret ' + fret;
+  const message = $('#learning-feedback p');
+  if (message) message.textContent = `String ${stringNumber(s, stringId)}, ${where}. Try the highlighted note. ` +
+    (s.volume === 0 ? 'Sound is muted.' : 'The other rings show the same note name.');
+  // A real focus move makes the example playable with Enter and arrow keys.
+  node.focus({ preventScroll: true });
+  node.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
+}
 function firstSteps() {
   const p = defaultProject(); p.title = 'First steps';
   Object.assign(p.settings, {generationType:'melody', editorMode:'melody', eventCount:8, duration:96, tempo:80});
@@ -141,7 +165,6 @@ const FIELD_LABELS = {
   duration: "Note length", colorReference: "Reference", pinnedMidi: "Pinned · MIDI"
 };
 let transitionIndex = 0;
-let colorAnalysis = null;
 let analysisCache = new Map();
 let analysisSettings = null;
 let analysisProject = null;
@@ -151,7 +174,10 @@ const player = new Player(
     if(state?.phase==='count-in'&&workspaceMode()==='practice')id=practiceFocus.events()[0]?.id ?? null;
     const changed = playingId !== id;
     playingId = id;
-    if (changed) refreshPlayingBoard();
+    if (changed) {
+      refreshPlayingBoard();
+      followScore(id);
+    }
     const readout = $("#play-status");
     if (readout)
       readout.textContent = id
@@ -175,6 +201,7 @@ const player = new Player(
 );
 const project = () => history.project;
 const handleProjectAction = createProjects({ project, projectStorage, commit, openModal, notify, attempt });
+const generation = createGeneration({ project, commit, refresh: render, notify });
 const lessonPlayer = new Player(id => {
   if (id) {
     const midi = lessonPitches[Number(id.slice(6))];
@@ -192,7 +219,7 @@ window.addEventListener('blur', () => lessonPlayer.stop());
 document.addEventListener('visibilitychange', () => { if (document.hidden) lessonPlayer.stop(); });
 const sliders = installValueSliders();
 const recall = createRecall({
-  project,
+  project, openModal,
   passage: () => workspaceMode() === 'practice' ? practiceFocus.range() : null,
   audition: midi => expression.audition(midi).catch(e => notify(e.message, true)),
   stopAudition: () => expression.stop(),
@@ -417,7 +444,7 @@ function nameOf(event) {
     ? pretty(chordLabel(result.selected, project().settings))
     : `${event.notes.length} notes`;
 }
-function colorFor(midi, referenceAnalysis = colorAnalysis) {
+function colorFor(midi, referenceAnalysis) {
   const s = project().settings,
     a = referenceAnalysis ?? analysis();
   let index;
@@ -497,141 +524,21 @@ function referenceName(a = analysis(boardEvent())) {
   if (s.colorReference === 'chord' && a.selected) return pretty(spellPitch(60+a.selected.root,s).replace(/-?\d+$/,'')) + ' chord root';
   return pretty(tonicName(s)) + ' tonic';
 }
-function refreshPlayingBoard() {
-  const old = $(".board-scroll");
-  if (!old) return;
-  const x = old.scrollLeft, y = old.scrollTop;
-  const previousAnalysis = colorAnalysis;
-  colorAnalysis = analysis(boardEvent());
-  old.outerHTML = board();
-  colorAnalysis = previousAnalysis;
-  const next = $(".board-scroll");
-  next.scrollLeft = x; next.scrollTop = y;
-  const event = boardEvent();
-  const label = $(".board-context");
-  if (label) label.textContent = `${playingId ? "Playing · " : ""}${event ? nameOf(event) : "—"}`;
-  if ($('.reference-readout')) $('.reference-readout').textContent = referenceName();
-  observeBoard();
-  drawChordShape();
-  recall.mount(simpleWorkspace());
-}
+const fretboard = createFretboard({
+  project, currentEvent: boardEvent, analysis, colorFor, simple: simpleWorkspace,
+  halfSteps: () => halfStepLabels, playing: () => !!playingId,
+});
 function boardStep(midi) {
   const s = project().settings;
   if (s.colorReference === "pinned") return midi - s.pinnedMidi;
   const root = s.colorReference === "chord" ? analysis(boardEvent()).selected?.root : undefined;
   return mod(midi - (root ?? s.tonic));
 }
-function board() {
-  const p = project(),
-    s = p.settings,
-    event = boardEvent(),
-    notes = event?.notes ?? [];
-  const named = analysis(event).notes;
-  const positions = patternPositions(p.events);
-  const strings = stringsOf(s).reverse();
-  let frets = Array.from(
-    { length: Math.max(0, s.fretMax - Math.max(s.capo, s.fretMin) + 1) },
-    (_, i) => Math.max(s.capo, s.fretMin) + i,
-  );
-  if (!frets.includes(s.capo)) frets.unshift(s.capo);
-  if (s.leftHanded) frets.reverse();
-  const visiblePositions = strings.flatMap((string) =>
-    frets.map((f) => `${string.id}:${f}`),
-  );
-  if (!visiblePositions.includes(focusPos)) focusPos = visiblePositions[0];
-  return `<div class="board-scroll" tabindex="-1"><div id="fretboard" class="fretboard" role="group" aria-label="${simpleWorkspace() ? "Guitar neck. Arrow keys move; hold Enter or Space to hear a note." : "Interactive fretboard. Arrow keys move; Enter toggles a note; Shift F10 toggles key membership."}" style="--columns:${frets.length}"><div class="fret-header"><span>STRING</span>${frets.map((f) => `<span class="fret-number">${f === s.capo ? `<b>${s.capo ? "CAPO " + f : "OPEN"}</b>` : f}<i>${[3, 5, 7, 9, 15, 17, 19, 21, 27, 29, 31, 33].includes(f) ? "•" : f % 12 === 0 ? "••" : ""}</i></span>`).join("")}</div>${strings
-    .map(
-      (string) =>
-        `<div class="string-row" style="--string-weight:${Math.min(2.8, 0.65 + (s.stringCount - 1 - string.index) * 0.28)}px"><span class="string-label"><strong>${pretty(spellPitch(string.open, s))}</strong><small>${stringNumber(s,string.index)}${notes.some((n) => n.stringId === string.id) ? "" : event?.kind === "chord" ? " · ×" : ""}${!string.enabled ? " · off" : ""}</small></span>${frets
-          .map((fret) => {
-            const midi = string.open + fret,
-              pc = mod(midi),
-              inKey = !!(s.keyMask & (1 << pc)),
-              note = notes.find(
-                (n) => n.stringId === string.id && n.fret === fret,
-              ),
-              name =
-                named.find((n) => n.id === note?.id)?.name ??
-                spellPitch(midi, s, note?.spelling);
-            const state = noteState(inKey, positions.has(`${string.id}:${fret}`), !!note);
-            const degree = DEGREES[mod(pc - s.tonic)],
-              label =
-                !simpleWorkspace() && s.labels === "degrees"
-                  ? degree
-                  : pretty(name.replace(s.showOctaves ? /$^/ : /-?\d+$/, ""));
-            const secondary = simpleWorkspace() ? "" : halfStepLabels ? boardStep(midi) : s.labels === "both" ? degree : "";
-            const pitch = pretty(name);
-            const visible = secondary !== "" && (!halfStepLabels || inKey || note)
-              ? `${label} ${secondary}${halfStepLabels ? " half steps" : ""}, ${pitch}`
-              : label === degree ? `${label}, ${pitch}` : pitch;
-            return `<button ${playingId ? 'disabled title="Stop playback to edit notes"' : ""} class="fret ${state.classes} ${inKey ? "in-key" : ""} ${note ? "selected" : ""} ${pc === s.tonic ? "tonic" : ""} ${fret === s.capo ? "open-fret" : ""}" data-note-state="${state.kind}" data-pos="${string.id}:${fret}" data-pc="${pc}" ${simpleWorkspace() ? '' : hint(`${pretty(name)} · ${midi} MIDI · ${(440 * 2 ** ((midi - 69) / 12)).toFixed(2)} Hz. ${signed(boardStep(midi))} half steps from the interval reference${s.colorReference === "pinned" ? " (actual register)" : " (mod 12)"}. Tap to hear; Edit toggles notes, Explore only plays. Hold and drag sideways to slide or vertically to bend. Right-click or Shift+F10 edits the key.`)} aria-label="${esc(visible)}, string ${stringNumber(s,string.index)}, fret ${fret}${string.enabled ? "" : ", excluded from generation"}${note ? ", selected" : ""}${positions.has(`${string.id}:${fret}`) ? ", in pattern" : ""}${inKey ? ", in key" : ", outside key"}" aria-pressed="${!!note}" tabindex="${focusPos === `${string.id}:${fret}` ? "0" : "-1"}" style="--note-color:${colorFor(midi, analysis(event))};--note-ink:${selectedInk(colorFor(midi, analysis(event)))}"><span class="note-disc">${esc(label)}${secondary === "" ? "" : ` <small${halfStepLabels ? ' class="half-step-label"' : ""}>${secondary}</small>`}</span></button>`;
-          })
-          .join("")}</div>`,
-    )
-    .join("")}</div></div>`;
-}
-
-let boardObserver;
-function observeBoard() {
-  boardObserver?.disconnect();
-  boardObserver = new ResizeObserver(drawChordShape);
-  const scroll = $(".board-scroll");
-  boardObserver.observe(scroll);
-  boardObserver.observe($("#fretboard"));
-  scroll.addEventListener("scroll", updateNeckNavigation, { passive: true });
-}
-
-function updateNeckNavigation() {
-  const nav = $(".neck-navigation"), scroll = $(".board-scroll");
-  if (!nav || !scroll) return;
-  const limit = scroll.scrollWidth - scroll.clientWidth;
-  nav.hidden = limit <= 2;
-  if (nav.hidden) return;
-  nav.querySelector('[data-neck-pan="-1"]').setAttribute("aria-disabled", scroll.scrollLeft <= 1);
-  nav.querySelector('[data-neck-pan="1"]').setAttribute("aria-disabled", scroll.scrollLeft >= limit - 1);
-
-  // Count a fret when its centre clears the pinned string labels.
-  const left = scroll.querySelector(".string-label").getBoundingClientRect().right;
-  const right = scroll.getBoundingClientRect().right;
-  const visible = [...scroll.querySelectorAll(".fret-number")].filter(cell => {
-    const rect = cell.getBoundingClientRect();
-    const centre = rect.left + rect.width / 2;
-    return centre >= left && centre <= right;
-  });
-  const frets = visible.filter(cell => !cell.querySelector("b")).map(cell => cell.firstChild.textContent);
-  const end = visible.find(cell => cell.querySelector("b"));
-  const range = frets.length > 1 ? "Frets " + frets[0] + "–" + frets.at(-1) : frets.length ? "Fret " + frets[0] : "";
-  const label = [end?.querySelector("b").textContent, range].filter(Boolean).join(" · ");
-  const status = nav.querySelector("span");
-  if (status.textContent !== label) status.textContent = label;
-}
-
-function drawChordShape() {
-  const neck = document.getElementById('fretboard');
-  if (!neck) return;
-  updateNeckNavigation();
-  neck.classList.toggle('left-handed', project().settings.leftHanded);
-  neck.querySelector('.chord-shape')?.remove();
-  const segments = chordSegments(boardEvent(), stringsOf(project().settings).reverse());
-  if (!segments.length) return;
-  const box = neck.getBoundingClientRect(), ns = 'http://www.w3.org/2000/svg';
-  if (!box.width || !box.height) return;
-  const svg = document.createElementNS(ns, 'svg');
-  svg.classList.add('chord-shape'); svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('viewBox', `0 0 ${box.width} ${box.height}`);
-  for (const segment of segments) {
-    const endpoints = [segment.from, segment.to].map(n => neck.querySelector(`[data-pos="${n.stringId}:${n.fret}"] .note-disc`));
-    if (endpoints.some(n => !n)) continue;
-    const points = endpoints.map(n => { const r = n.getBoundingClientRect(); return [r.x-box.x+r.width/2, r.y-box.y+r.height/2]; });
-    for (const underlay of [true, false]) {
-      const line = document.createElementNS(ns, 'line');
-      line.setAttribute('x1', points[0][0]); line.setAttribute('y1', points[0][1]);
-      line.setAttribute('x2', points[1][0]); line.setAttribute('y2', points[1][1]);
-      line.setAttribute('class', `${underlay ? 'shape-outline' : 'shape-line'}${segment.skipped ? ' muted-span' : ''}`);
-      svg.append(line);
-    }
-  }
-  neck.append(svg);
+function refreshPlayingBoard() {
+  fretboard.refresh();
+  const event = boardEvent(), label = $(".board-context");
+  if (label) label.textContent = `${playingId ? "Playing · " : ""}${event ? nameOf(event) : "—"}`;
+  if ($('.reference-readout')) $('.reference-readout').textContent = referenceName();
 }
 function timeline() {
   const p = project(), s = p.settings, plan = playbackPlan(p);
@@ -768,20 +675,20 @@ function exercisePanel() {
   if (simpleWorkspace()) {
     const keyFields = `<div class="simple-key-fields">${field('tonic','Home note')}${collectionControl()}</div>`;
     const matched = matchingExercise(s), goal = PRACTICE_GOALS[matched?.id];
-    const recipes = `<div class="practice-goal"><label for="exercise-recipe">Practice goal<select id="exercise-recipe"><option value="" ${matched?'':'selected'} disabled>Custom pattern</option>${['Start here','Build fluency','Stretch your control'].map(group=>`<optgroup label="${group}">${EXERCISE_RECIPES.filter(r=>PRACTICE_GOALS[r.id].group===group).map(r=>`<option value="${r.id}" ${matched?.id===r.id?'selected':''}>${esc(r.label)}</option>`).join('')}</optgroup>`).join('')}</select></label><p class="practice-aim">${esc(goal?.aim ?? 'Custom rules')}</p>${goal?`<details id="practice-goal-guide"><summary>Practice guide</summary><p>${esc(goal.cue)}</p><p>${esc(goal.stretch)}</p><p>These rules shape the next New pattern. Your saved pattern stays until you generate; kept steps keep their notes and rhythm.</p></details>`:''}</div>`;
+    const recipes = `<div class="practice-goal"><label for="exercise-recipe">Practice goal<select id="exercise-recipe"><option value="" ${matched?'':'selected'} disabled>Custom pattern</option>${['Start here','Build fluency','Stretch your control'].map(group=>`<optgroup label="${group}">${EXERCISE_RECIPES.filter(r=>PRACTICE_GOALS[r.id].group===group).map(r=>`<option value="${r.id}" ${matched?.id===r.id?'selected':''}>${esc(r.label)}</option>`).join('')}</optgroup>`).join('')}</select></label><p class="practice-aim">${esc(goal?.aim ?? 'Use the current pattern or pick a goal to make a new one.')}</p>${goal?`<details id="practice-goal-guide"><summary>Practice guide</summary><p>${esc(goal.cue)}</p><p>${esc(goal.stretch)}</p><p>These rules shape the next New pattern. Your saved pattern stays until you generate; kept steps keep their notes and rhythm.</p></details>`:''}</div>`;
     return `<section class="panel exercise-panel" aria-label="${workspaceMode()==='learn'?'Learning':'Practice choices'}">${workspaceMode()==='learn'
       ? `${learningView(s,learningTopic,{keyFields:field('tonic','Home note'),collectionControl:collectionControl(),degree:learningDegree,first:learningFirst,last:learningLast})}<button id="learn-practice" data-workspace-mode="practice">Make a pattern →</button>`
-      : practiceControls(p,{field,keyFields,recipes,playback:practiceFocus.view(),coach:practiceCoach.view(),ranges:practiceRangesView(s),busy:!!worker,resultText:practiceResult?.project===JSON.stringify(p)?practiceResult.text:'',errorText:practiceError?.project===JSON.stringify(p)?practiceError.text:''})}</section>`;
+      : practiceControls(p,{field,keyFields,recipes,playback:practiceFocus.view(),coach:practiceCoach.view(),ranges:practiceRangesView(s),...generation.state()})}</section>`;
   }
   const matched = EXERCISE_RECIPES.find(r => Object.entries(r.settings).every(([id, value]) => s[id] === value));
   return `<section class="panel exercise-panel" aria-label="Exercise builder">
     <label class="recipe-field" for="exercise-recipe">Start with<select id="exercise-recipe"><option value="">Custom exercise</option>${EXERCISE_RECIPES.map(r => `<option value="${r.id}" ${matched?.id === r.id ? 'selected' : ''}>${esc(r.label)}</option>`).join('')}</select></label>
-    <div class="exercise-actions"><button id="generate-exercise" data-action="generate" class="primary" ${worker ? 'disabled' : ''} ${hint('Build from current constraints and the saved seed. Locked events stay unchanged.')}>Generate</button><button id="vary-exercise" data-action="variation" ${worker ? 'disabled' : ''} ${hint('New seed, same musical constraints. Locked events stay unchanged.')}>Variation</button>${worker ? '<button id="cancel-exercise" data-action="cancel-generation">Cancel</button>' : ''}</div>
+    <div class="exercise-actions"><button id="generate-exercise" data-action="generate" class="primary" ${generation.busy ? 'disabled' : ''} ${hint('Build from current constraints and the saved seed. Locked events stay unchanged.')}>Generate</button><button id="vary-exercise" data-action="variation" ${generation.busy ? 'disabled' : ''} ${hint('New seed, same musical constraints. Locked events stay unchanged.')}>Variation</button>${generation.busy ? '<button id="cancel-exercise" data-action="cancel-generation">Cancel</button>' : ''}</div>
     <p class="exercise-summary">${matched ? esc(matched.description) : 'Shape the rules, generate, then edit or lock any event.'}</p>
     <div class="exercise-fields">${['generationType','eventCount','sequencePattern','melodicContour','rhythmPattern'].map(id => field(id)).join('')}${s.rhythmPattern === 'steady' ? field('duration') : ''}${field('tempo')}${field('picking')}${field('loop')}${field('metronome')}</div>
     <details id="exercise-constraints"><summary>Pitch & reach</summary>${['inKey','allowOpen','maxSpan','maxLeap','repeatNotes','lowPitch','highPitch','chordVocabulary','restRate'].map(id => field(id)).join('')}${help('Generation constraints','Each option intersects the others. Sequences use collection degrees; unavailable pitches are not skipped. Locked notes remain exact. If no complete exercise fits, nothing changes. MIDI 60 is middle C; 12 half steps make an octave.')}</details>
     ${practiceRangesView(s)}
-    <details id="exercise-random"><summary>Seed & randomization</summary>${field('seed')}<button data-action="new-seed">New seed</button><label><input type="checkbox" id="show-random" ${showRandom ? 'checked' : ''}> Show randomization flags</label><label><input id="random-pattern" type="checkbox" ${p.randomPattern ? 'checked' : ''}> Randomize pattern content</label><div class="button-row"><button data-action="keep-fixed">Fix all</button><button data-action="enable-random">Enable all</button><button data-action="randomize" ${worker ? 'disabled' : ''}>Randomize flagged</button></div>${help('Randomization','Variation changes only the seed. Randomize flagged can change any checked setting, including instrument and display. Unchecked values and locked events stay fixed.')}</details>
+    <details id="exercise-random"><summary>Seed & randomization</summary>${field('seed')}<button data-action="new-seed">New seed</button><label><input type="checkbox" id="show-random" ${showRandom ? 'checked' : ''}> Show randomization flags</label><label><input id="random-pattern" type="checkbox" ${p.randomPattern ? 'checked' : ''}> Randomize pattern content</label><div class="button-row"><button data-action="keep-fixed">Fix all</button><button data-action="enable-random">Enable all</button><button data-action="randomize" ${generation.busy ? 'disabled' : ''}>Randomize flagged</button></div>${help('Randomization','Variation changes only the seed. Randomize flagged can change any checked setting, including instrument and display. Unchecked values and locked events stay fixed.')}</details>
   </section>`;
 }
 
@@ -823,7 +730,6 @@ function render() {
   sliders.cancel();
   expression.cancel();
   hideHelp();
-  colorAnalysis = analysis();
   if (lastRenderedSurface) surfacePositions.set(lastRenderedSurface,{
     panels:[...document.querySelectorAll('[data-panel]')].map(n=>[n.dataset.panel,(n.querySelector('.dock-body')??n).scrollTop]),
     open:[...document.querySelectorAll('details[open][id]')].filter(n=>n.id!=='simple-menu').map(n=>n.id),
@@ -839,7 +745,7 @@ function render() {
   const scrolls = [...document.querySelectorAll('.board-scroll,.matrix-scroll,.timeline')].map((el) => [el.className, el.scrollLeft, el.scrollTop]);
   const p = project(), s = p.settings, e = current();
   const reference = referenceName();
-  $("#app").innerHTML = `<header class="topbar"><a class="brand" href="./" aria-label="td · ToneDef home" ${hint("ToneDef · guitar and bass workspace by GeneralGroovy")}><span class="brand-icon" aria-hidden="true">t<span>d</span></span></a><div class="project-title"><input id="project-title" aria-label="Project name" maxlength="120" value="${esc(p.title)}"></div><div class="header-actions"><button data-action="undo" ${!history.past.length ? "disabled" : ""} aria-label="Undo" ${hint("Undo · Ctrl/Command+Z")}>Undo</button><button data-action="redo" ${!history.future.length ? "disabled" : ""} aria-label="Redo" ${hint("Redo · Ctrl/Command+Shift+Z")}>Redo</button><button id="playButton" class="primary" data-action="play" aria-pressed="${player.running}">${playLabel()}</button><button data-action="stop" aria-label="Stop playback">■ Stop</button><button data-action="projects">Projects</button><button data-action="settings" ${hint("Instrument, generation, rhythm, sound and display settings.")}>Settings</button><button class="help-trigger" data-action="help" aria-label="Help and keyboard shortcuts">?</button></div></header><main><section class="context-bar" aria-label="Key and interval reference"><div class="context-fields">${field("tonic")}${collectionControl()}</div><div class="key-tones" aria-label="Current key tones">${pcsFor(s.keyMask).map((pc) => `<button data-key-pc="${pc}" data-pc="${pc}" title="Remove ${pretty(TONICS[pc])} from key" style="--note-color:${s[`color${mod(pc - s.tonic)}`]}">${pretty(spellPitch(60 + pc, s).replace(/\d+$/, ""))}</button>`).join("") || "<span>No key tones</span>"}${!(s.keyMask & (1 << s.tonic)) ? '<span class="warning-text">Tonic outside collection</span>' : ""}</div><div class="reference-row">${field("colorReference")}<span class="reference-readout">${esc(reference)}</span></div></section><div class="workspace">${exercisePanel()}<section class="panel fretboard-panel"><h1 class="sr-only">Fretboard</h1><div class="board-bar"><div class="segmented" aria-label="Editor mode"><button id="mode-chord" data-mode="chord" aria-pressed="${editorMode() === "chord"}">Chord</button><button id="mode-melody" data-mode="melody" aria-pressed="${editorMode() === "melody"}">Melody</button></div><div class="segmented small" aria-label="Fretboard tool"><button id="tool-notes" data-tool="notes" aria-pressed="${tool === "notes"}" ${hint("Click a fret to edit a note. Chord mode keeps one note per string; another click removes it.")}>Edit notes</button><button id="tool-explore" data-tool="explore" aria-pressed="${tool === "explore"}" ${hint("Play without changing the pattern. Hold and drag horizontally to slide or vertically to bend. Keyboard: hold Space/Enter, then arrows; release to stop.")}>Explore</button><button id="tool-key" data-tool="key" aria-pressed="${tool === "key"}" ${hint("Edit the pitch-class collection without changing notes. Right-click / Shift+F10 also edits the key.")}>Edit key</button></div><label class="hear-toggle"><input type="checkbox" data-setting="audition" ${s.audition ? "checked" : ""}> Hear clicks</label>${randomBox("audition")}${editorMode() === "melody" ? field("append", "Append") : ""}<button id="half-step-labels" data-action="half-step-labels" aria-pressed="${halfStepLabels}" ${hint("Show numeric half-step distances on the fretboard, relative to the selected Reference. Tonic and chord-root values are modulo 12; a pinned MIDI reference gives signed distances including octaves.")}>½ steps</button><span class="board-context">${e?.locked ? "▣ Locked · " : ""}${esc(e ? nameOf(e) : "—")}${halfStepLabels ? s.colorReference === "pinned" ? " · signed ½ steps" : " · mod 12" : ""}</span>${help("Fretboard", "Arrow keys move; Enter or Space toggles a note; Shift+F10 changes key membership. Small neutral discs are outside the key; rings are key tones; filled squares are pattern positions; a white ring marks the current step. A small home dot marks the tonic. Dashed filled squares are pattern notes outside the key. × marks a muted string. The chosen reference determines interval colors. Lines connect chord positions across physical strings; dashed spans cross muted strings. They do not indicate barres or voice leading.")}</div><div class="fretboard-guide"><output id="expression-readout" aria-live="off"></output><details class="gesture-help"><summary>Info</summary><p>Hold a note and move sideways to slide along its string; move vertically to bend up to two semitones. 100 cents = one semitone. The first movement chooses the gesture. Release to stop; Escape cancels. Enable Hear clicks for sound. Use the scrollbar below the neck to pan on touch.</p><p>Explore keyboard: hold Space or Enter and use ← → to slide by a fret, ↑ ↓ to raise or release a bend in quarter-semitone steps. Arrow keys alone move focus. In Edit, Enter or Space toggles a note. Right-click / Shift+F10 edits the key.</p><p><strong>Filled squares = positions used in your pattern.</strong> A white ring marks the current step. Medium rings = key tones. Small neutral discs = outside the key. A home dot marks the tonic. Dashed filled squares are pattern notes outside the key. Colors show intervals from the selected Reference; the numbered legend below explains them.</p></details></div>${board()}${noteLegend(p)}${simpleWorkspace() ? recall.view() : ''}<div class="neck-navigation" hidden><button data-neck-pan="-1" aria-label="Scroll fretboard left">←</button><span role="status" aria-atomic="true"></span><button data-neck-pan="1" aria-label="Scroll fretboard right">→</button></div><div class="interval-legend" aria-label="Interval color key in half steps"><span class="unit">½ steps</span>${INTERVALS.map((name, i) => `<span class="interval-key" style="--note-color:${s[`color${i}`]}" ${hint(`${i} half steps · ${name}. Interval color is repeated each octave.`)} tabindex="0"><i></i><b>${i}</b><small>${name}</small></span>`).join("")}</div></section>${timeline()}<div class="theory-row">${inspector()}${toolsPanel()}${intervalWorkspace(intervalContext(p), s, intervalPair)}${transition()}</div></div>${settings()}<footer><span ${hint("Twelve-tone equal temperament; A4 = 440 Hz. Frequency ratio for n half steps is 2^(n/12).")} tabindex="0">12-TET · A4 440 Hz</span><button data-action="export-json" ${hint("Export your project as JSON. Projects otherwise stay in this browser.")}>Backup ↗</button></footer></main><dialog id="modal"></dialog>`;
+  $("#app").innerHTML = `<header class="topbar"><a class="brand" href="./" aria-label="td · ToneDef home" ${hint("ToneDef · guitar and bass workspace by GeneralGroovy")}><span class="brand-icon" aria-hidden="true">t<span>d</span></span></a><div class="project-title"><input id="project-title" aria-label="Project name" maxlength="120" value="${esc(p.title)}"></div><div class="header-actions"><button data-action="undo" ${!history.past.length ? "disabled" : ""} aria-label="Undo" ${hint("Undo · Ctrl/Command+Z")}>Undo</button><button data-action="redo" ${!history.future.length ? "disabled" : ""} aria-label="Redo" ${hint("Redo · Ctrl/Command+Shift+Z")}>Redo</button><button id="playButton" class="primary" data-action="play" aria-pressed="${player.running}">${playLabel()}</button><button data-action="stop" aria-label="Stop playback">■ Stop</button><button data-action="projects">Projects</button><button data-action="settings" ${hint("Instrument, generation, rhythm, sound and display settings.")}>Settings</button><button class="help-trigger" data-action="help" aria-label="Help and keyboard shortcuts">?</button></div></header><main><section class="context-bar" aria-label="Key and interval reference"><div class="context-fields">${field("tonic")}${collectionControl()}</div><div class="key-tones" aria-label="Current key tones">${pcsFor(s.keyMask).map((pc) => `<button data-key-pc="${pc}" data-pc="${pc}" title="Remove ${pretty(TONICS[pc])} from key" style="--note-color:${s[`color${mod(pc - s.tonic)}`]}">${pretty(spellPitch(60 + pc, s).replace(/\d+$/, ""))}</button>`).join("") || "<span>No key tones</span>"}${!(s.keyMask & (1 << s.tonic)) ? '<span class="warning-text">Tonic outside collection</span>' : ""}</div><div class="reference-row">${field("colorReference")}<span class="reference-readout">${esc(reference)}</span></div></section><div class="workspace">${exercisePanel()}<section class="panel fretboard-panel"><h1 class="sr-only">Fretboard</h1><div class="board-bar"><div class="segmented" aria-label="Editor mode"><button id="mode-chord" data-mode="chord" aria-pressed="${editorMode() === "chord"}">Chord</button><button id="mode-melody" data-mode="melody" aria-pressed="${editorMode() === "melody"}">Melody</button></div><div class="segmented small" aria-label="Fretboard tool"><button id="tool-notes" data-tool="notes" aria-pressed="${tool === "notes"}" ${hint("Click a fret to edit a note. Chord mode keeps one note per string; another click removes it.")}>Edit notes</button><button id="tool-explore" data-tool="explore" aria-pressed="${tool === "explore"}" ${hint("Play without changing the pattern. Hold and drag horizontally to slide or vertically to bend. Keyboard: hold Space/Enter, then arrows; release to stop.")}>Explore</button><button id="tool-key" data-tool="key" aria-pressed="${tool === "key"}" ${hint("Edit the pitch-class collection without changing notes. Right-click / Shift+F10 also edits the key.")}>Edit key</button></div><label class="hear-toggle"><input type="checkbox" data-setting="audition" ${s.audition ? "checked" : ""}> Hear clicks</label>${randomBox("audition")}${editorMode() === "melody" ? field("append", "Append") : ""}<button id="half-step-labels" data-action="half-step-labels" aria-pressed="${halfStepLabels}" ${hint("Show numeric half-step distances on the fretboard, relative to the selected Reference. Tonic and chord-root values are modulo 12; a pinned MIDI reference gives signed distances including octaves.")}>½ steps</button><span class="board-context">${e?.locked ? "▣ Locked · " : ""}${esc(e ? nameOf(e) : "—")}${halfStepLabels ? s.colorReference === "pinned" ? " · signed ½ steps" : " · mod 12" : ""}</span>${help("Fretboard", "Arrow keys move; Enter or Space toggles a note; Shift+F10 changes key membership. Small neutral discs are outside the key; rings are key tones; filled squares are pattern positions; a white ring marks the current step. A small home dot marks the tonic. Dashed filled squares are pattern notes outside the key. × marks a muted string. The chosen reference determines interval colors. Lines connect chord positions across physical strings; dashed spans cross muted strings. They do not indicate barres or voice leading.")}</div><div class="fretboard-guide"><output id="expression-readout" aria-live="off"></output><details class="gesture-help"><summary>Info</summary><p>Hold a note and move sideways to slide along its string; move vertically to bend up to two semitones. 100 cents = one semitone. The first movement chooses the gesture. Release to stop; Escape cancels. Enable Hear clicks for sound. Use the scrollbar below the neck to pan on touch.</p><p>Explore keyboard: hold Space or Enter and use ← → to slide by a fret, ↑ ↓ to raise or release a bend in quarter-semitone steps. Arrow keys alone move focus. In Edit, Enter or Space toggles a note. Right-click / Shift+F10 edits the key.</p><p><strong>Filled squares = positions used in your pattern.</strong> A white ring marks the current step. Medium rings = key tones. Small neutral discs = outside the key. A home dot marks the tonic. Dashed filled squares are pattern notes outside the key. Colors show intervals from the selected Reference; the numbered legend below explains them.</p></details></div>${fretboard.view()}${noteLegend(p)}${simpleWorkspace() ? recall.view() : ''}<div class="neck-navigation" hidden><button data-neck-pan="-1" aria-label="Scroll fretboard left">←</button><span role="status" aria-atomic="true"></span><button data-neck-pan="1" aria-label="Scroll fretboard right">→</button></div><div class="interval-legend" aria-label="Interval color key in half steps"><span class="unit">½ steps</span>${INTERVALS.map((name, i) => `<span class="interval-key" style="--note-color:${s[`color${i}`]}" ${hint(`${i} half steps · ${name}. Interval color is repeated each octave.`)} tabindex="0"><i></i><b>${i}</b><small>${name}</small></span>`).join("")}</div></section>${timeline()}<div class="theory-row">${inspector()}${toolsPanel()}${intervalWorkspace(intervalContext(p), s, intervalPair)}${transition()}</div></div>${settings()}<footer><span ${hint("Twelve-tone equal temperament; A4 = 440 Hz. Frequency ratio for n half steps is 2^(n/12).")} tabindex="0">12-TET · A4 440 Hz</span><button data-action="export-json" ${hint("Export your project as JSON. Projects otherwise stay in this browser.")}>Backup ↗</button></footer></main><dialog id="modal"></dialog>`;
   if(workspaceMode()==='practice') {
     document.querySelector('.fretboard-panel').insertAdjacentHTML('beforeend',`<section id="practice-stage" class="practice-stage" data-guide-index="${p.events.indexOf(e)}" aria-label="Current practice step"><div class="practice-pulse"><strong id="practice-phase" role="status">Ready</strong><span id="practice-beat" aria-live="off"></span><span id="practice-scope"></span></div>${stepGuide(p,p.events.indexOf(e),e?nameOf(e):'')}</section>`);
     const range=practiceFocus.range();
@@ -850,6 +756,10 @@ function render() {
     });
   }
   mountWorkspace(render, notify, quickSettings());
+  if (workspaceMode() !== 'learn') {
+    mountNotation({ project, commit, notify, open: open.includes('pattern-notation'),
+      range: workspaceMode() === 'practice' ? practiceFocus.range() : null });
+  }
   $('#playButton').disabled = !p.events.length;
   updateLessonButton();
   updatePracticePlayback();
@@ -860,8 +770,7 @@ function render() {
     const body = panel?.querySelector('.dock-body') ?? panel;
     if (body) body.scrollTop = top;
   }
-  observeBoard();
-  drawChordShape();
+  fretboard.mount();
   if (playingId) refreshPlayingBoard();
   prepareHelp($("#app"));
   if (activePos) document.querySelector(`[data-pos="${activePos}"]`)?.focus({preventScroll: true});
@@ -876,6 +785,11 @@ function render() {
   if (changedSurface) window.scrollTo({top:stored?.page ?? 0,behavior:'instant'});
 }
 function openModal(html) {
+  // A late worker render must not destroy an open file picker or a typed note.
+  if (generation.busy) {
+    generation.cancel();
+    render();
+  }
   const modal = $("#modal");
   modal.innerHTML = `<div class="modal-content"><button class="modal-close" data-action="close-modal" aria-label="Close dialog">×</button>${html}<p id="dialog-feedback" class="dialog-feedback" role="status" aria-atomic="true" hidden></p></div>`;
   const heading = modal.querySelector("h2");
@@ -923,75 +837,17 @@ function setSetting(id, value) {
 }
 function runGeneration(mode) {
   player.stop();
-  practiceError = null;
-  if (worker) worker.terminate();
   const origin = document.activeElement?.id;
-  const restoreAction = () => {
+  generation.run(mode, () => {
     if (document.activeElement === document.body || document.activeElement?.id === origin)
-      document.getElementById(origin)?.focus({preventScroll:true});
-  };
-  const baseline = JSON.stringify(project());
-  const request = new Worker(new URL("./generation-worker.js", import.meta.url), {
-    type: "module",
+      document.getElementById(origin)?.focus({ preventScroll: true });
   });
-  worker = request;
-  request.onmessage = ({ data }) => {
-    if (worker !== request) return;
-    request.terminate();
-    worker = null;
-    if (JSON.stringify(project()) !== baseline) {
-      render();
-      notify(
-        "Project changed while generating. The generated result was discarded.",
-      );
-      return;
-    }
-    if (!data.ok) {
-      if (mode === 'practice') practiceError = {project:baseline,text:data.error};
-      render();
-      notify(data.error, true);
-      restoreAction();
-      return;
-    }
-    if (mode === 'practice' && data.choices) {
-      const c=data.choices, s=data.project.settings;
-      practiceResult={project:JSON.stringify(data.project),text:`${c.notesPerString ? c.notesPerString+' per string' : 'Free string changes'} · ${c.stringIds.map(id=>pretty(spellPitch(s['open'+id.slice(1)],s))).join(', ')}`};
-    }
-    if (mode === "randomize" && JSON.stringify(data.project) === baseline) {
-      render();
-      notify(
-        "Nothing changed. Enable a randomization checkbox or pattern content to explore a variation.",
-      );
-      return;
-    }
-    attempt(() =>
-      commit(
-        data.project,
-        mode === "randomize"
-          ? `Changed ${data.changed.length} setting${data.changed.length === 1 ? "" : "s"}${project().randomPattern ? " and regenerated the pattern" : ""}.`
-          : mode === "practice" ? "Pattern ready. Press Play to hear it." : mode === "variation" ? "New variation. Constraints and locked events kept." : "Pattern generated from the saved seed.",
-      ),
-    );
-    restoreAction();
-  };
-  request.onerror = () => {
-    if (worker !== request) return;
-    request.terminate();
-    worker = null;
-    if (mode === 'practice') practiceError = {project:baseline,text:'Could not make a pattern. Your music is unchanged. Try again.'};
-    render();
-    notify("Generation failed. The project is unchanged.", true);
-    restoreAction();
-  };
-  const candidate = clone(project());
-  if (mode === 'variation') candidate.settings.seed = candidate.settings.seed % 2147483646 + 1;
-  request.postMessage({ mode: mode === 'variation' ? 'generate' : mode, project: candidate });
-  render();
 }
 document.addEventListener("click", (event) => {
   const target = event.target.closest("button");
   if (!target) return;
   attempt(() => {
+    if (target.dataset.action === 'learn-find') { findHomeNote(); return; }
     if (target.dataset.learnTopic) { learningTopic = target.dataset.learnTopic; render(); if (target.id === 'learn-next') document.getElementById('learn-topic-'+learningTopic)?.focus({preventScroll:true}); return; }
     if (target.dataset.learnScale !== undefined) {
       mutate(p => { p.settings.keyMask = maskFor(p.settings.tonic,SCALE_DEFS[Number(target.dataset.learnScale)].intervals); }); return;
@@ -1171,7 +1027,14 @@ document.addEventListener("click", (event) => {
         document.getElementById(pendingInstrumentOrigin)?.focus({preventScroll:true});
         pendingInstrumentOrigin = null;
       }
-    } else if (action === "help" && simpleWorkspace()) openModal('<h2>Learn, practise & edit</h2><p>In Learn, tap a note and find it on the guitar. Choose Notes, Steps, Scales, Intervals, Chords or Modes.</p><p>In Practice, choose a goal, then New pattern. Shape next pattern holds the order, rhythm, string and fret choices. Check Random beside anything you want to vary. Choose a passage to work on a difficult move and preview easier positions. Check your progress lets you rate passes and save a passage to revisit. Listen → play gives you a turn with the click.</p><p>Instrument beside the neck opens tuning, sound and display in place. Back returns to your lesson or practice. On smaller screens, the bottom navigation jumps between choices, fretboard and pattern. Studio holds writing and detailed theory. More → Projects saves, opens and exports patterns, including MIDI.</p><p>Keyboard: Tab moves between controls. Left/right arrows switch setup tabs. Arrow keys move on the neck; hold Enter or Space to hear a note. Escape returns from setup or stops playback. Undo: Ctrl/Command + Z.</p>');
+    } else if (action === "help" && simpleWorkspace()) openModal(
+      '<h2>Getting started</h2><ol>' +
+      '<li><strong>Learn</strong> lets you hear a note and find it on the neck. Each row is a string. Tap a space to play it.</li>' +
+      '<li><strong>Practice</strong> starts with a ready pattern. Press Play. Try it slowly on your instrument, one step at a time.</li>' +
+      '<li>Open <strong>Passage & fingering</strong> to work on a few steps and see where your fingers go. <strong>Sheet music & rhythm</strong> is under Pattern.</li>' +
+      '<li>Use <strong>Check your progress</strong> to save a self-check. In <strong>Challenge yourself</strong> you can save missed questions.</li></ol>' +
+      '<p><strong>Studio</strong> is for writing music and exploring chords. <strong>Instrument</strong> changes tuning, sound and display. More holds larger text, Projects and backups.</p>' +
+      '<p>Arrow keys move between notes. Hold Enter or Space to hear one. Escape stops sound. Ctrl or Command + Z undoes an edit.</p>');
     else if (action === "help")
       openModal(
         `<h2>Controls & shortcuts</h2><ol><li>Choose a tonic and collection. The rings on the neck show its tones.</li><li>In Chord mode, click a position on each string. A second click removes it; another fret on that string replaces it.</li><li>In Melody mode, edit the selected event or turn on Append / record to play in a sequence.</li><li>Right-click a note to change the key collection. On touch, select Edit key. Keyboard: arrows move, Enter/Space edits, Shift F10 edits the key.</li><li>Select timeline cards to inspect notes, intervals and chord transitions. Play hears exactly those events.</li><li>Choose an exercise recipe, adjust its rules, then Generate. Variation changes only the seed. Lock an event to keep it in the next result. Advanced randomization changes checked settings.</li></ol><p>Scale compatibility is not a diagnosis of key. Chord names can be ambiguous. Colored intervals always have a labeled reference.</p><p>Undo/redo: Ctrl or Command + Z / Shift Z. Space on the page toggles playback; inside the fretboard it edits the focused position.</p>`,
@@ -1191,8 +1054,7 @@ document.addEventListener("click", (event) => {
     } else if (action === "generate" || action === "randomize" || action === "variation" || action === "practice")
       runGeneration(action);
     else if (action === "cancel-generation") {
-      worker?.terminate();
-      worker = null;
+      generation.cancel();
       render();
       notify("Generation cancelled.");
     } else if (action === "ranges-reset")
@@ -1399,11 +1261,7 @@ document.addEventListener("keydown", (event) => {
 document.addEventListener("focusin", (event) => {
   const fret = event.target;
   if (!fret.dataset.pos) return;
-  // Keep one Tab stop even when focus entered via a pointer or assistive technology.
-  const previous = document.querySelector('.fret[tabindex="0"]');
-  if (previous && previous !== fret) previous.tabIndex = -1;
-  fret.tabIndex = 0;
-  focusPos = fret.dataset.pos;
+  fretboard.focus(fret);
 });
 let dragged = null;
 document.addEventListener("dragstart", (event) => {
@@ -1440,14 +1298,12 @@ document.addEventListener("drop", (event) => {
 document.addEventListener("pointerover", (event) => {
   const pc = event.target.closest("[data-pc]")?.dataset.pc;
   if (pc === undefined) return;
-  hoverPc = pc;
   document
     .querySelectorAll("[data-pc]")
     .forEach((el) => el.classList.toggle("linked", el.dataset.pc === pc));
 });
 document.addEventListener("pointerout", (event) => {
   if (event.relatedTarget?.closest?.("[data-pc]")) return;
-  hoverPc = null;
   document
     .querySelectorAll(".linked")
     .forEach((el) => el.classList.remove("linked"));

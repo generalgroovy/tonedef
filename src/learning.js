@@ -17,8 +17,8 @@ export const LEARNING_TOPICS = Object.freeze([
   {
     id: "notes",
     label: "Notes",
-    prompt: "Tap a note. Find its name on the neck.",
-    explanation: "Notes have names. The same name can sound higher or lower.",
+    prompt: "Hear a note, then try it yourself.",
+    explanation: "Each row is a string. Each space is a fret. Tap a note on the neck to hear it.",
   },
   {
     id: "steps",
@@ -268,5 +268,7 @@ export function learningView(input, topic = "notes", { keyFields = "", collectio
     } else strip = '<p class="learning-empty">Choose a seven-note scale above to build triads. Your pattern stays the same.</p>';
   }
   const next = LEARNING_TOPICS[LEARNING_TOPICS.indexOf(lesson) + 1];
-  return `${topics}${controls}<p class="learning-task">${esc(prompt)}</p><a class="learning-jump" href="#fretboard">Go to fretboard ↓</a><p class="learning-explanation">${esc(explanation)}</p>${modes}${context.length ? `<p class="learning-context">${context.join(" ")}</p>` : ""}${chord}${listen}${strip}${learningFeedback(settings, lesson.id, first, last)}${info(lesson.id, scale, ["notes", "steps", "intervals"].includes(lesson.id) ? collectionControl : "")}<div class="learning-next">${next ? `<button id="learn-next" data-learn-topic="${next.id}">Next: ${esc(next.label)} →</button>` : '<button data-workspace-mode="overview">Open Studio →</button>'}</div>`;
+  const start = lesson.id === 'notes'
+    ? `<button class="primary" id="learn-find" data-action="learn-find">Find ${esc(homeName)} on the neck</button>` : '';
+  return `${topics}${controls}<p class="learning-task">${esc(prompt)}</p><a class="learning-jump" href="#fretboard">Go to fretboard ↓</a><p class="learning-explanation">${esc(explanation)}</p>${start}${modes}${context.length ? `<p class="learning-context">${context.join(" ")}</p>` : ""}${chord}${listen}${strip}${learningFeedback(settings, lesson.id, first, last)}${info(lesson.id, scale, ["notes", "steps", "intervals"].includes(lesson.id) ? collectionControl : "")}<div class="learning-next">${next ? `<button id="learn-next" data-learn-topic="${next.id}">Next: ${esc(next.label)} →</button>` : '<button data-workspace-mode="overview">Open Studio →</button>'}</div>`;
 }

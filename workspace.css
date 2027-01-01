@@ -655,3 +655,45 @@ body:is([data-workspace="learn"],[data-workspace="practice"]) :is(button,select,
   body[data-workspace="practice"] .simple-grid { grid-template-rows: minmax(470px,1fr) 142px; }
   body[data-workspace="practice"] .simple-panel .timeline .event-card { min-height: 64px; padding-block: 4px; gap: 2px; }
 }
+
+/* Keep the first sound within reach and leave the compact Studio layout alone. */
+#learn-find {
+  display: flex; width: 100%; gap: .65rem; justify-content: center; align-items: center;
+  font-size: 1rem; font-weight: 700; min-height: 48px; margin: 0 0 12px;
+}
+#learn-find::before { content: ''; border: .42em solid transparent; border-left: .7em solid currentColor; border-right: 0; }
+body:not(.recalling-hidden) .simple-panel .fret.learn-target {
+  background: #654624; outline: 2px dashed #ffe19a; outline-offset: -2px; z-index: 4;
+}
+body:not(.recalling-hidden) .fretboard .fret.learn-target .note-disc {
+  background: #ffe19a; border-color: #3a2a19; color: #281a0b; outline: 2px solid #fff7da;
+}
+body.recalling-hidden :is(#practice-fingering,#learn-find) { display: none !important; }
+.simple-menu[open] { max-height: calc(100dvh - 24px); overflow-y: auto; }
+#large-print[aria-pressed=true] { background: #344a39; color: #e6ffcb; }
+#large-print[aria-pressed=true]::before { content: '✓ '; }
+body.large-print .simple-panel { --fret-width: 62px; --string-height: 58px; font-size: 1.125rem; }
+body.large-print .simple-panel :is(.string-row,.fret,.string-label) { height: 58px; min-height: 58px; }
+body.large-print:not(.recalling-hidden) .simple-panel .fretboard .fret .note-disc {
+  width: 42px; min-width: 42px; height: 42px; font-size: 1.125rem; line-height: 1;
+}
+body.large-print:not(.recalling-hidden) .simple-panel .fretboard .fret.in-pattern .note-disc {
+  width: 46px; height: 46px;
+}
+body.large-print .simple-panel :is(.learning-task,h1,h2) { font-size: 1.4rem; }
+body.large-print .simple-panel :is(.learning-explanation,.learning-feedback strong,.learning-feedback p,
+  .practice-rule-summary,.practice-play-hint,.practice-result,.learning-hint,.learning-route,
+  .learning-context,.learning-chord span,.setting label,.board-bar,.simple-pattern-actions,summary,
+  button:not(.fret):not([data-window-edge]),select,input:not([type=checkbox])) {
+  font-size: 1.1rem; line-height: 1.4; max-width: 100%; overflow-wrap: anywhere;
+}
+body.large-print .learning-topics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+body.large-print .simple-panel .learning-pitch { flex-basis: 68px; min-height: 66px !important; }
+body.large-print .simple-panel .learning-pitch small { font-size: .9rem; }
+body.large-print .simple-panel .event-card { flex-basis: 130px; }
+body.large-print .simple-panel .event-card small { font-size: .92rem; }
+body.large-print .simple-panel .event-card strong { font-size: 1.13rem; }
+@media (forced-colors:active) {
+  body:not(.recalling-hidden) .simple-panel .fret.learn-target { outline-color: Highlight; }
+  body:not(.recalling-hidden) .fretboard .fret.learn-target .note-disc { background: Highlight; color: HighlightText; }
+}

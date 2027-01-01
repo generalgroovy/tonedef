@@ -6,6 +6,8 @@ let editing = false, rerender = () => {}, notice = () => {};
 let mode = 'learn', focused = null;
 let configuring = false, configurationSection = 'instrument';
 try { const saved = localStorage.getItem('tonedef.workspace.mode.v3'); if (['learn','practice','overview','custom'].includes(saved)) mode = saved; } catch {}
+const READING_KEY = 'tonedef.large-print.v1';
+try { document.body.classList.toggle('large-print', localStorage.getItem(READING_KEY) === 'on'); } catch {}
 export const workspaceMode = () => mode;
 export const simpleWorkspace = () => ['learn','practice'].includes(mode);
 export const instrumentOpen = () => simpleWorkspace() && configuring;
@@ -137,6 +139,14 @@ document.addEventListener('change', e => {
   layout.panels[id].hidden = !e.target.checked; refresh(e.target.id);
 });
 document.addEventListener('click', e => {
+  if (e.target.closest('#large-print')) {
+    const enabled = document.body.classList.toggle('large-print');
+    try { localStorage.setItem(READING_KEY, enabled ? 'on' : 'off'); } catch {}
+    document.getElementById('large-print').setAttribute('aria-pressed', String(enabled));
+    document.querySelector('#simple-menu > summary')?.focus({ preventScroll: true });
+    notice(enabled ? 'Larger text and frets in Learn and Practice.' : 'Standard text and frets.');
+    return;
+  }
   const view = e.target.closest('[data-workspace-mode]');
   if (view) {
     mode = view.dataset.workspaceMode; focused = null; configuring = false;
@@ -274,6 +284,11 @@ function mountSimple(grid, configuration) {
     if (node && action === 'settings') node.textContent = 'Instrument setup';
     if (node && action === 'help') node.textContent = 'Help & shortcuts';
   }
+  const size = document.createElement('button');
+  size.id = 'large-print';
+  size.textContent = 'Larger text & frets';
+  size.setAttribute('aria-pressed', String(document.body.classList.contains('large-print')));
+  more.append(size);
   actions.append(more);
   const backup = document.querySelector('footer [data-action="export-json"]'); if (backup) more.append(backup);
   document.querySelector('footer')?.remove();

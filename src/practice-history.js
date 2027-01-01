@@ -2,6 +2,7 @@ import { checkSession, finishSession, practiceJournal, resumeSession, reviewTarg
 import { passageLabel } from './focused-practice.js';
 import { projectJSON } from './project-storage.js';
 import { download, esc } from './ui.js';
+import { backupTools, connectBackup } from './archive-view.js';
 
 const title = entry => esc(entry.project.title || 'Untitled');
 const scope = entry => passageLabel(entry.range, entry.project.events.length);
@@ -12,7 +13,7 @@ function results({ attempts }) {
   return `${clean} clean · ${attempts.length - clean} marked “Needs work”`;
 }
 function archive(entries) {
-  download('tonedef-history.json', JSON.stringify({ format: 'tonedef.history.v1', sessions: entries }), 'application/json');
+  download('tonedef-history.json', practiceJournal.archive(entries), 'application/json');
 }
 function failure(error) {
   return error.name === 'Error' ? error.message : 'Practice history is unavailable or full in this browser.';
@@ -94,7 +95,7 @@ export function createPracticeHistory({ openModal, notify, resume }) {
     button.focus();
   }
 
-  async function history() {
+  async function history(message = '') {
     const modal = openModal(`<h2>Practice history</h2><div class="practice-history" aria-busy="true">
       <p role="status">Reading this browser’s history…</p></div>`);
     const body = modal.querySelector('.practice-history');
@@ -111,33 +112,35 @@ export function createPracticeHistory({ openModal, notify, resume }) {
     }
     if (!current()) return;
     body.removeAttribute('aria-busy');
-    if (!list.length) {
-      body.innerHTML = '<p>No saved self-checks yet. Start a self-check, rate a pass, then choose Finish &amp; save.</p>';
-      return;
-    }
     const entries = list.filter(entry => {
       try { checkSession(entry); return true; } catch { return false; }
     });
     const targets = reviewTargets(entries);
     const passes = entries.reduce((sum, entry) => sum + entry.attempts.length, 0);
-    body.innerHTML = `<p>${list.length} / ${SESSION_LIMIT} saved · ${passes} self-rated ${passes===1?'pass':'passes'} · this browser</p>
+    const tools = backupTools('history', 'history', list.length);
+    body.innerHTML = !list.length ? `
+      <p>No saved self-checks yet. Start a self-check, rate a pass, then choose Finish &amp; save.</p>
+      ${tools}` : `
+      ${message ? `<p class="archive-success" role="status">${esc(message)}</p>` : ''}
+      <p>${list.length} / ${SESSION_LIMIT} saved · ${passes} self-rated ${passes===1?'pass':'passes'} · this browser</p>
       ${reviewCard(targets)}
       <p>Reopening loads the saved pattern and passage. Undo restores your current project.</p>
-      <div class="button-row">
-        <button id="history-export">Export history</button>
-        <button id="history-clear">Clear history</button>
-      </div>
+      ${tools}
       ${entries.length === list.length ? '' : '<p role="alert">Some entries are unreadable. Export history to recover their original data.</p>'}
-      <p>History is a record. For an editable backup, use Project JSON.</p>
+      <p>Restore history adds missing checks. To edit a single pattern elsewhere, use Project JSON.</p>
       ${entries.map(sessionCard).join('')}
       <button data-action="close-modal">Done</button>`;
+
+    connectBackup({
+      id: 'history', body, store: practiceJournal, list, current, refresh: history,
+      describe: rows => `First check · ${rows[0].project.title || 'Untitled'} · ${formatDate.format(rows[0].finishedAt)}.`,
+    });
 
     body.onclick = async event => {
       const button = event.target.closest('button');
       if (!button || body.hasAttribute('aria-busy')) return;
       const { review, resume: index, backup, remove } = button.dataset;
       try {
-        if (button.id === 'history-export') return archive(list);
         if (backup !== undefined) return download('tonedef-project.json', projectJSON(entries[backup].project, true), 'application/json');
         if (button.id === 'history-review' || review !== undefined) {
           const { entry, tempo } = targets[review ?? 0];

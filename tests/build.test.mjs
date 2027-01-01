@@ -10,7 +10,8 @@ test('build includes only intended runtime files, preserves unknown output and r
   t.after(() => rm(dir, { recursive: true, force: true }));
   await mkdir(path.join(dir, 'src'));
   const modules = (await readdir('src')).filter(file => file.endsWith('.js')).map(file => 'src/' + file);
-  const files = ['index.html', 'favicon.svg', 'compact.css', 'styles.css', 'workspace.css', ...modules].sort();
+  const files = ['index.html', 'favicon.svg', 'compact.css', 'styles.css', 'workspace.css',
+    'hand.css', 'notation.css', 'revision.css', ...modules].sort();
   for (const file of [...files, 'src/scratch.txt', 'src/private-experiment.js'])
     await writeFile(path.join(dir, file), 'fixture');
   await writeFile(path.join(dir, 'package.json'), '{"version":"test"}');

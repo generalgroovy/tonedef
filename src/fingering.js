@@ -1,5 +1,6 @@
 import { clone, midiOf, positionChoices, validateProject } from "./model.js";
 import { validatePassage } from "./focused-practice.js";
+import { fitsHand, handLimits } from "./hand.js";
 
 const stringIndex = note => Number(note.stringId.slice(1));
 
@@ -42,7 +43,7 @@ function shape(notes, capo) {
 // A strum must keep its pitch order even with re-entrant tunings and unisons.
 // Once the strings are chosen, each pitch fixes exactly one fret. This bounds
 // the search to C(12,6) = 924 voicings per step instead of 12! permutations.
-function alternatives(event, original, settings, byPitch) {
+function alternatives(event, original, settings, byPitch, limits) {
   const voices = event.notes.map((note, index) => ({
     index, note, positions: byPitch.get(midiOf(note, settings)) ?? [],
   })).sort((a, b) => stringIndex(a.note) - stringIndex(b.note));
@@ -55,8 +56,9 @@ function alternatives(event, original, settings, byPitch) {
       if (candidate.span > settings.maxSpan) return;
       const id = key(candidate), old = shapes.get(id);
       // Identical centers have identical travel costs to every neighbor.
-      if (!old || candidate.effort < old.effort ||
-          (candidate.effort === old.effort && changed < old.changed))
+      if ((!old || candidate.effort < old.effort ||
+          (candidate.effort === old.effort && changed < old.changed)) &&
+          fitsHand(placed, settings.capo, limits))
         shapes.set(id, { ...candidate, notes: placed.slice(), changed });
       return;
     }
@@ -104,12 +106,14 @@ function unchanged(reason, before = 0) {
 
 /**
  * Minimize a movement heuristic over a 1-based inclusive passage. The score
- * estimates position changes and stretch, not actual left-hand fingerings.
+ * estimates position changes and stretch. New voicings must also fit the
+ * same reach and four-finger rules used in the step-by-step hand guide.
  * Existing shapes always stay available, even outside current practice limits.
  * Only a strict improvement returns a new project for preview or acceptance.
  */
-export function suggestFingering(project, range) {
+export function suggestFingering(project, range, limits) {
   validateProject(project);
+  limits ??= handLimits(project.settings);
   const { min, max } = validatePassage(range, project.events.length);
   const events = project.events.slice(min - 1, max);
   if (!events.some(event => event.notes.length))
@@ -130,7 +134,7 @@ export function suggestFingering(project, range) {
     let choices = [original];
     if (!event.locked) {
       const signature = event.notes.map(n => n.stringId + ":" + n.fret).join("/");
-      if (!cache.has(signature)) cache.set(signature, alternatives(event, original, project.settings, byPitch));
+      if (!cache.has(signature)) cache.set(signature, alternatives(event, original, project.settings, byPitch, limits));
       choices = cache.get(signature);
     }
 

@@ -1,0 +1,53 @@
+/* Match the main neck's string direction. Text instructions remain available
+   separately from this compact diagram at all zoom levels. */
+dialog:has(#hand-guide) { width: min(516px, calc(100vw - 32px)); }
+dialog:has(#hand-guide) .modal-close { min-height: 44px; min-width: 44px; }
+#hand-guide { overflow-wrap: anywhere; }
+#hand-guide :is(button, select, summary, label) { min-height: 44px; }
+#hand-guide button { white-space: normal; max-width: 100%; }
+#hand-guide p { line-height: 1.55; margin: 8px 0; }
+#hand-guide .button-row { flex-wrap: wrap; gap: 6px; }
+#hand-guide .button-row button { flex: 1 1 170px; }
+.hand-steps, .hand-choices:not([hidden]) { display: grid; gap: 5px; margin-bottom: 8px; }
+.hand-steps { grid-template-columns: 44px minmax(0,1fr) 44px; }
+.hand-steps button { padding: 3px; font-size: 1.15rem; }
+.hand-steps button[aria-disabled=true] { opacity: .5; cursor: default; }
+.hand-steps select { width: 100%; text-align: center; }
+.hand-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#hand-guide .hand-choices button { padding-inline: 5px; }
+#hand-instructions h3 { font-size: 1rem; margin: 12px 0 8px; }
+#hand-instructions .hand-warning { border-left: 3px solid var(--focus); padding-left: 10px; }
+#hand-options { border-block: 1px solid var(--line); margin-block: 12px; }
+#hand-options summary { line-height: 1.4; padding-block: 11px; cursor: pointer; }
+#hand-options label { display: flex; align-items: center; gap: 8px; font-size: .95rem; cursor: pointer; }
+#hand-options input { width: 20px; height: 20px; accent-color: var(--accent); }
+.hand-board {
+  display: grid;
+  grid-template-columns: 3.3rem repeat(var(--columns), minmax(0,1fr));
+  grid-auto-rows: 1.65rem;
+  padding: 5px 8px 8px 5px;
+  background: var(--bg);
+  border-radius: 8px;
+  font-size: .84rem;
+  line-height: 1.3;
+}
+.hand-axis { place-self: center; color: var(--muted); }
+.hand-string { align-self: center; padding-left: 5px; }
+.hand-wire { border-right: 1px solid #536173; }
+.hand-wire::before { content: ''; display: block; position: relative; top: 50%; border-top: 1px solid #798393; }
+.hand-bar { justify-self: center; width: .68rem; background: var(--accent); margin: .55rem 0; z-index: 1; }
+.hand-dot, .hand-list strong span {
+  display: inline-grid; place-items: center; place-self: center; z-index: 2;
+  width: 1.4rem; height: 1.4rem; border-radius: 50%; font-weight: 700;
+  font-size: .9rem; color: #1a2b21; background: var(--accent);
+}
+.hand-list { padding: 0; margin: 8px 0; }
+#hand-guide .hand-list li {
+  display: grid; grid-template-columns: minmax(5.5rem, auto) 1fr;
+  gap: 8px; align-items: center; margin: 0; padding-block: 4px; line-height: 1.4;
+}
+.hand-list strong { display: flex; align-items: center; gap: 5px; color: var(--ink); }
+@media (forced-colors: active) {
+  .hand-bar { border-left: 4px solid CanvasText; width: 0; }
+  .hand-dot, .hand-list strong span { border: 1px solid CanvasText; }
+}

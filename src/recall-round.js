@@ -13,14 +13,18 @@ export function judgeRecall(target, midi) {
 
 // Capo is the effective open string even if it is outside the numbered window.
 // Keep physical positions so a hint and a scored answer use identical rules.
-export function recallTargets(project, kind, { stringId = '', range = null } = {}) {
-  const s = project.settings;
+export function recallPositions(s, stringId = '') {
   const strings = stringsOf(s).filter(string =>
-    string.enabled && (kind === 'melody' || !stringId || string.id === stringId));
+    string.enabled && (!stringId || string.id === stringId));
   const frets = [s.capo];
   for (let fret = Math.max(s.capo + 1, s.fretMin); fret <= s.fretMax; fret++) frets.push(fret);
-  const positions = strings.flatMap(string => frets.map(fret =>
+  return strings.flatMap(string => frets.map(fret =>
     ({ stringId: string.id, fret, midi: string.open + fret })));
+}
+
+export function recallTargets(project, kind, { stringId = '', range = null } = {}) {
+  const s = project.settings;
+  const positions = recallPositions(s, kind === 'melody' ? '' : stringId);
   const playable = target => ({ ...target, positions: positions.filter(pos => judgeRecall(target, pos.midi)) });
 
   if (kind === 'melody') {

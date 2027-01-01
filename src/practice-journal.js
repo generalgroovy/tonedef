@@ -1,4 +1,5 @@
-import { clone, validateProject } from './model.js';
+import { clone, importProject, validateProject } from './model.js';
+import { createJournalStore } from './journal-store.js';
 import { projectJSON } from './project-storage.js';
 import { passageEvents, validatePassage } from './focused-practice.js';
 import { practiceIdentity } from './practice-coach.js';
@@ -62,70 +63,19 @@ export function resumeSession(entry, tempo = entry.attempts.at(-1).tempo) {
   return { project, range };
 }
 
-const STORE = 'sessions';
-
-// Open on demand. A request can succeed and the enclosing transaction still
-// abort (for example on quota exhaustion). Only oncomplete confirms a write.
-function transact(mode, run) {
-  return new Promise((resolve, reject) => {
-    const open = indexedDB.open('tonedef.practice', 1);
-    let blocked = false;
-    open.onblocked = () => {
-      blocked = true;
-      reject(Error('Close other ToneDef tabs, then try again.'));
-    };
-    open.onupgradeneeded = () => {
-      open.result.createObjectStore(STORE, { keyPath: 'id', autoIncrement: true });
-    };
-    open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
-      const db = open.result;
-      try {
-        if (blocked) return;
-        const tx = db.transaction(STORE, mode);
-        let value, failure;
-        tx.oncomplete = () => resolve(value);
-        tx.onabort = () => reject(failure || tx.error || Error('History change cancelled.'));
-        run(tx.objectStore(STORE), result => { value = result; }, error => {
-          failure = error;
-          tx.abort();
-        });
-      } catch (error) {
-        reject(error);
-      } finally {
-        db.close();
-      }
-    };
-  });
-}
-
-export const practiceJournal = {
-  list() {
-    return transact('readonly', (store, done) => {
-      const all = store.getAll();
-      all.onsuccess = () => done(all.result.reverse().sort((a,b) => b.finishedAt - a.finishedAt));
+// Accept the original 1.15 archive. Reuse normal project migration and
+// validation before allowing a snapshot back into the app.
+export const practiceJournal = createJournalStore({
+  database: 'tonedef.practice', table: 'sessions', format: 'tonedef.history.v1',
+  limit: SESSION_LIMIT, maxBytes: 64_000_000, check: checkSession,
+  fullMessage: 'History is full. Export and delete an older self-check, then try again.',
+  decode(entry) {
+    const { id, version, finishedAt, elapsedSeconds, startTempo, attempts, range, note } = entry;
+    const project = importProject(projectJSON(entry.project));
+    return checkSession({
+      id, version, finishedAt, elapsedSeconds, startTempo, note, project,
+      attempts: attempts.map(({ rating, tempo }) => ({ rating, tempo })),
+      range: { min: range.min, max: range.max },
     });
   },
-  save(entry) {
-    const snapshot = clone(checkSession(entry));
-    delete snapshot.id;
-    return transact('readwrite', (store, done, abort) => {
-      const count = store.count();
-      count.onsuccess = () => {
-        if (count.result >= SESSION_LIMIT) {
-          abort(Error('History is full. Export and delete an older self-check, then try again.'));
-          return;
-        }
-        const add = store.add(snapshot);
-        add.onsuccess = () => done(add.result);
-      };
-    });
-  },
-  remove(ids) {
-    // Deleting a displayed set must never erase a newer save from another tab.
-    if (!ids.every(Number.isSafeInteger)) throw Error('Unknown history entry.');
-    return transact('readwrite', store => {
-      for (const id of ids) store.delete(id);
-    });
-  },
-};
+});

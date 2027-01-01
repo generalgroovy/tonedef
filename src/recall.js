@@ -1,6 +1,8 @@
 import { stringsOf, stringNumber } from './model.js';
 import { spellPitch, pretty } from './theory.js';
 import { recallTargets, RECALL_INTERVALS, judgeRecall, newRound, recordAttempt, advanceRound } from './recall-round.js';
+import { exercises, makeReviewSet, questionStore, savedQuestions } from './review-sets.js';
+import { esc } from './ui.js';
 
 export { recallTargets, RECALL_INTERVALS, judgeRecall };
 
@@ -8,14 +10,14 @@ const name = (midi, settings, octave = false) => {
   const pitch = pretty(spellPitch(midi, settings));
   return octave ? pitch : pitch.replace(/-?\d+$/, '');
 };
-const exercises = { notes: 'Find notes', intervals: 'Find intervals', ear: 'Match by ear', melody: 'Recall melody' };
-
-export function createRecall({ project, passage, audition, beforeListen, stopAudition }) {
+export function createRecall({ project, passage, audition, beforeListen, stopAudition, openModal }) {
   let kind = 'notes', stringId = '', hidden = false, signature = '';
   let round = null, complete = false, feedback = '', hint = null;
+  let savedSet = null, saving = false, savedMessage = '', saveError = false;
   const active = () => !!round && !complete;
   const current = () => round.targets[round.index];
   const settings = () => project().settings;
+  const spelling = () => savedSet?.key ?? settings();
   const firstTry = () => round.solved - round.missed.length;
   const selectedString = () => kind === 'melody' ? '' : stringId;
   const strings = () => stringsOf(settings()).filter(string => string.enabled);
@@ -32,10 +34,14 @@ export function createRecall({ project, passage, audition, beforeListen, stopAud
     round = hint = null;
     complete = false;
     feedback = '';
+    savedSet = null;
+    saving = saveError = false;
+    savedMessage = '';
     signature = context();
   }
   function start(review) {
     const missed = review ? round.missed : null;
+    const previousSet = review ? savedSet : null;
     reset();
     const { targets, reason } = missed ? { targets: missed } :
       recallTargets(project(), kind, { stringId: selectedString(), range: passage() });
@@ -51,14 +57,58 @@ export function createRecall({ project, passage, audition, beforeListen, stopAud
       }
     }
     beforeListen();
+    savedSet = previousSet;
     round = newRound(targets, review);
     if (kind === 'ear') {
       hidden = true;
       audition(current().midi);
     }
   }
+  function startSaved(entry, review) {
+    reset();
+    beforeListen();
+    kind = entry.kind;
+    stringId = review.stringId;
+    savedSet = entry;
+    signature = context();
+    round = newRound(review.targets, true);
+    if (kind === 'ear') {
+      hidden = true;
+      audition(current().midi);
+    }
+    update('stage');
+  }
+  async function saveProgress() {
+    if (!complete || saving) return;
+    const original = round, prior = savedSet;
+    const remaining = round.missed.length;
+    if (!prior && !remaining) return;
+    if (prior && prior.questions.length <= remaining) return;
+    saving = true;
+    saveError = false;
+    savedMessage = 'Saving…';
+    const button = byId('recall-save');
+    button.disabled = true;
+    byId('recall-saved-status').textContent = savedMessage;
+    try {
+      const source = prior ? { ...settings(), ...prior.key } : settings();
+      const missed = remaining ? makeReviewSet(kind, selectedString(), source, round.missed) : null;
+      const result = await questionStore.saveUnique(missed, prior?.id);
+      if (round !== original) return;
+      savedSet = result.entry;
+      savedMessage = prior
+        ? remaining ? 'Only the tricky questions are still saved.' : 'All done. This set was removed from Saved questions.'
+        : result.duplicate ? 'Already in Saved questions.' : 'Saved in this browser. Come back to Saved questions any time.';
+    } catch (error) {
+      if (round !== original) return;
+      saveError = true;
+      savedMessage = error.name === 'Error' ? error.message : 'Storage is full or unavailable. You can still review these questions now.';
+    }
+    saving = false;
+    update('stage');
+  }
   function prompt() {
-    const target = current(), s = settings();
+    const target = current(), s = spelling();
     if (kind === 'melody') return `Recall note ${round.index + 1} of ${round.targets.length} · step ${target.step}`;
     if (kind === 'ear') return 'Match the sound · any octave';
     if (kind === 'intervals') {
@@ -68,6 +118,9 @@ export function createRecall({ project, passage, audition, beforeListen, stopAud
     return `Find ${name(target.midi, s)} · any octave`;
   }
   function instructions() {
+    if (savedSet) return kind === 'melody'
+      ? 'Saved melody. Match each exact pitch. Step numbers refer to the original pattern.'
+      : 'Saved questions use the original key on your current fretboard.';
     if (kind === 'melody') {
       const range = passage();
       const scope = range && (range.min !== 1 || range.max !== project().events.length)
@@ -93,20 +146,27 @@ export function createRecall({ project, passage, audition, beforeListen, stopAud
     <p class="recall-instruction">${instructions()}</p>
     ${round ? '<button id="recall-return" data-recall-action="return">Go to challenge ↓</button>' :
       `<p id="recall-feedback" class="recall-feedback" role="status">${feedback}</p>
-       <button id="recall-start" data-recall-action="start">Start challenge</button>`}`;
+       <div class="recall-menu">
+         <button id="recall-start" data-recall-action="start">Start challenge</button>
+         <button id="recall-saved" data-recall-action="saved">Saved questions</button>
+       </div>`}`;
   }
   function stageMarkup() {
     if (complete) {
       const misses = round.missed.length;
+      const solved = savedSet ? savedSet.questions.length - misses : 0;
+      const save = solved ? `Remove ${solved} solved` : !savedSet && misses ? 'Save missed' : '';
       return `<div><p class="recall-prompt">${round.review ? 'Review' : 'Round'} complete · ${firstTry()} / ${round.solved} first try</p>
-        <p class="recall-result">${misses ? 'Repeat just the notes you missed or asked to see.' : 'All correct on the first try. Try another string or key.'}</p></div>
+        <p class="recall-result">${solved ? 'Remove first-try answers from Saved questions when you are ready.' : misses ? 'Repeat the notes you missed or asked to see.' : 'All correct on the first try. Try another string or key.'}</p>
+        <p id="recall-saved-status" class="recall-saved-status" role="${saveError ? 'alert' : 'status'}">${esc(savedMessage)}</p></div>
         <div class="recall-actions">
           ${misses ? `<button class="primary" id="recall-review" data-recall-action="review">Review missed (${misses})</button>` : ''}
-          <button id="recall-start" data-recall-action="start">Try again</button>
+          ${save ? `<button id="recall-save" data-recall-action="save" ${saving ? 'disabled' : ''}>${save}</button>` : ''}
+          <button id="recall-start" data-recall-action="start">${savedSet ? 'New challenge' : 'Try again'}</button>
           <button id="recall-stop" data-recall-action="stop">Done</button>
         </div>`;
     }
-    const progress = `${round.review ? 'Review · ' : ''}${round.index + 1} / ${round.targets.length}`;
+    const progress = `${savedSet ? 'Saved · ' : round.review ? 'Review · ' : ''}${round.index + 1} / ${round.targets.length}`;
     const scope = selectedString() ? 'String ' + number(stringId) : kind === 'melody' ? 'Exact pitch' : 'Any enabled string';
     return `<div class="recall-question">
       <small class="recall-score">${progress} · ${scope} · <span></span></small>
@@ -177,7 +237,7 @@ export function createRecall({ project, passage, audition, beforeListen, stopAud
   function showStage() {
     const stage = byId('recall-stage');
     if (!stage) return;
-    const target = complete ? byId('recall-review') ?? byId('recall-start') : byId('recall-hear');
+    const target = complete ? byId('recall-review') ?? byId('recall-save') ?? byId('recall-start') : byId('recall-hear');
     target.focus({ preventScroll: true });
     if (matchMedia('(max-width: 1099px), (max-height: 699px)').matches) {
       const top = document.querySelector('.topbar').getBoundingClientRect().bottom + 8;
@@ -199,7 +259,7 @@ export function createRecall({ project, passage, audition, beforeListen, stopAud
     beforeListen();
     round = recordAttempt(round, false);
     hint = current().positions.reduce((best, pos) => pos.fret < best.fret ? pos : best);
-    feedback = `Try ${name(hint.midi, settings(), true)} on string ${number(hint.stringId)}, fret ${hint.fret}.`;
+    feedback = `Try ${name(hint.midi, spelling(), true)} on string ${number(hint.stringId)}, fret ${hint.fret}.`;
     paintAnswer();
     const button = document.querySelector('.recall-answer');
     button?.focus({ preventScroll: true });
@@ -213,7 +273,7 @@ export function createRecall({ project, passage, audition, beforeListen, stopAud
       feedback = selectedString() ? `Use string ${number(stringId)} for this round. Try again.` : 'Try again on an enabled string.';
     } else {
       round = recordAttempt(round, judgeRecall(current(), midi));
-      const played = name(midi, settings(), true);
+      const played = name(midi, spelling(), true);
       feedback = round.correct ? `Yes · ${played} on string ${number(id)}.` : `You played ${played}. Try again.`;
       if (round.correct) hint = null;
     }
@@ -237,6 +297,8 @@ export function createRecall({ project, passage, audition, beforeListen, stopAud
   document.addEventListener('click', e => {
     const action = e.target.closest?.('[data-recall-action]')?.dataset.recallAction;
     if (!action) return;
+    if (action === 'saved') return savedQuestions(openModal, settings, startSaved);
+    if (action === 'save') return saveProgress();
     if (action === 'return') return showStage();
     if (action === 'stop') { reset(); update('recall-start'); return; }
     if (action === 'start' || action === 'review') {

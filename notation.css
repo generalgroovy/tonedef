@@ -1,0 +1,60 @@
+/* Sheet music stays folded unless the player opens it. Hidden challenges
+   suppress the entire disclosure, including its text equivalents. */
+body.recalling-hidden .timeline-panel #pattern-notation { display: none; }
+#pattern-notation { border-top: 1px solid var(--line); margin-top: 6px; min-width: 0; }
+#pattern-notation summary { cursor: pointer; min-height: 44px; padding-block: 10px; font-size: .9rem; }
+#pattern-notation p { font-size: .9rem; line-height: 1.5; color: var(--muted); margin: 6px 0 10px; }
+#pattern-notation strong { color: var(--ink); }
+.score-scroll {
+  --score-paper: #faf6ea;
+  background: var(--score-paper); color: #202b30; border-radius: 9px;
+  overflow-x: auto; overscroll-behavior-x: contain; width: 100%; max-width: 100%;
+  scrollbar-color: #697775 #ebe6da; margin-block: 8px;
+}
+.score-sheet { position: relative; padding-top: 27px; }
+.score-sheet svg { display: block; max-width: none; pointer-events: none; }
+.score-sheet text { font-family: Georgia, serif; font-weight: 700; }
+#pattern-notation .score-step {
+  position: absolute; inset-block: 0; display: flex; justify-content: center; align-items: flex-start;
+  height: 100%; min-width: 0; max-width: none; color: #213037; background: transparent;
+  border-radius: 0; padding: 3px 0; border: 0; font-size: .84rem; font-variant-numeric: tabular-nums;
+}
+#pattern-notation .score-step span { min-width: 24px; padding: 2px 4px; border-radius: 6px; }
+#pattern-notation .score-outside span { text-decoration: line-through; }
+#pattern-notation .score-step:hover { background: #31595812; }
+#pattern-notation .score-step[aria-pressed="true"] { background: #507b3726; box-shadow: inset 0 -4px #386231; }
+#pattern-notation .score-step[aria-pressed="true"] span { background: #30562c; color: #fff; }
+#pattern-notation .score-step.score-playing { background: #e48f142e; box-shadow: inset 0 0 0 3px #8b4d00; }
+#pattern-notation .score-step:focus-visible { outline: 3px solid #185884; outline-offset: -3px; z-index: 1; }
+.score-actions { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
+.score-actions label { display: grid; flex: 1 1 190px; min-width: 0; gap: 5px; font-size: .875rem; }
+.score-buttons { display: flex; flex: 1 1 270px; flex-wrap: wrap; gap: 5px; }
+#pattern-notation .score-buttons button { flex: 1 1 auto; min-height: 44px; padding-inline: 8px; }
+#score-length { min-height: 44px; width: 100%; min-width: 0; }
+.score-help { margin-top: 7px; }
+#score-toggle { display: none; }
+@media (min-width:1100px) and (min-height:680px) {
+  .overview-grid #score-toggle { display: inline-flex; }
+  .overview-grid .timeline-panel #pattern-notation:not([open]) { margin-top: 0; border-top: 0; }
+  body[data-workspace="overview"] .workspace.overview-grid:not([data-focused]):has(#pattern-notation[open]) {
+    grid-template-rows: minmax(0, 1.6fr) 325px minmax(0, 1fr);
+  }
+  .overview-grid #pattern-notation > summary { padding-block: 4px; min-height: 28px; }
+}
+@media (min-width:1100px) and (min-height:700px) {
+  .simple-panel #pattern-notation:not([open]) { display: inline-block; margin: 0 0 0 10px; border: 0; }
+  body[data-workspace="practice"]:not(.recalling-hidden) .simple-grid:has(#pattern-notation[open]) {
+    grid-template-rows: minmax(0, 1fr) 306px;
+  }
+  #pattern-notation .score-intro { display: inline-block; margin: 0 0 0 12px; }
+  #pattern-notation > summary { display: inline-flex; align-items: center; }
+  .score-control-strip { display: flex; flex-wrap: wrap; align-items: end; gap: 6px 12px; }
+  .score-control-strip .score-actions { flex: 1 1 472px; }
+  #pattern-notation .score-control-strip p { flex: 1 1 190px; overflow-wrap: anywhere; margin: 4px 0; }
+}
+@media (forced-colors: active) {
+  #pattern-notation .score-step[aria-pressed="true"] { border-bottom: 4px solid currentColor; }
+  #pattern-notation .score-step.score-playing { border: 3px solid Highlight; }
+  #pattern-notation .score-step:focus-visible { outline-color: Highlight; }
+  .score-sheet { forced-color-adjust: none; }
+}

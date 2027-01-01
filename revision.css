@@ -1,0 +1,21 @@
+.archive-tools input[type="file"][hidden], .archive-preview[hidden] { display: none !important; }
+.archive-tools .archive-preview {
+  margin: 4px 0 12px;
+  padding: 12px;
+  border: 1px solid #6b826e;
+  border-radius: 8px;
+  background: #222f2b;
+  scroll-margin-block: 16px;
+}
+.archive-tools .archive-preview p { margin-top: 0; }
+.archive-tools .archive-preview .button-row { margin-bottom: 0; }
+.archive-preview:focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+.practice-history .archive-success { color: var(--accent); }
+#questions-clear, .session-card [data-remove-set] { color: #ffbfa7; }
+#recall-saved, #recall-start, #recall-return { min-height: 44px; margin-block: 2px; }
+.recall-menu { display: flex; flex-wrap: wrap; gap: 6px; }
+.recall-menu > button { flex: 1 1 130px; }
+#recall-stage .recall-saved-status { font-size: .88rem; line-height: 1.4; margin: 4px 0; color: var(--accent); }
+#recall-stage .recall-saved-status[role="alert"] { color: #ffd39f; }
+#recall-stage .recall-saved-status:empty { display: none; }
+#recall-stage .recall-actions button { white-space: normal; }

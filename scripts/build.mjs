@@ -5,14 +5,14 @@ import path from "node:path";
 // Every published byte must be intentional. Never recursively copy a source
 // directory containing local experiments or package an old file left in dist.
 const modules = [
-  "analysis-context", "app", "audio", "exercises", "expression", "fingering", "fingering-view", "focused-practice",
-  "generation-worker", "generator", "help", "interval-view", "layout", "learning",
-  "midi", "model", "note-state", "practice-coach", "practice-history", "practice-journal", "practice-options", "practice-ranges",
+  "analysis-context", "app", "archive-view", "audio", "exercises", "expression", "fingering", "fingering-view", "focused-practice",
+  "fretboard", "generation", "generation-worker", "generator", "hand", "help", "interval-view", "journal-store", "layout", "learning",
+  "midi", "model", "notation", "note-state", "practice-coach", "practice-history", "practice-journal", "practice-options", "practice-ranges",
   "practice-view", "practice", "project-storage", "projects", "range-controls", "recall-round",
-  "recall", "theory", "timbre", "ui", "workspace",
+  "recall", "review-sets", "score", "staff", "theory", "timbre", "ui", "workspace",
 ];
 const files = [
-  "index.html", "styles.css", "compact.css", "workspace.css", "favicon.svg",
+  "index.html", "styles.css", "compact.css", "workspace.css", "notation.css", "hand.css", "revision.css", "favicon.svg",
   ...modules.map(name => "src/" + name + ".js"),
 ].sort();
 await mkdir("dist", { recursive: true });
