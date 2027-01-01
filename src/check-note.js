@@ -69,7 +69,7 @@ export function checkNote({project, range, lesson, openModal, play, silence}) {
   const el = id => dialog.querySelector('#check-' + id);
   const panel = dialog.querySelector('#note-check');
   const visible = () => panel.isConnected && dialog.open && !document.hidden;
-  let list, index, mode = 'off', steady = 0, release = false, quiet = 0;
+  let list, index, mode = 'off', steady = 0, release = false, quiet = 0, unclear = 0;
   const current = () => list.notes[index];
   const canCheck = () => hzFor(current().midi) >= MIN_HZ && hzFor(current().midi) <= MAX_HZ;
   function setText(id, text) {
@@ -86,7 +86,7 @@ export function checkNote({project, range, lesson, openModal, play, silence}) {
     const t = current();
     if (mode !== 'off' && !canCheck()) return input.stop();
     input.reset();
-    steady = quiet = 0;
+    steady = quiet = unclear = 0;
     release = false;
     el('index').value = index;
     el('target').innerHTML = `<strong>${esc(t.name)}</strong><span>${t.place}</span>`;
@@ -112,17 +112,21 @@ export function checkNote({project, range, lesson, openModal, play, silence}) {
       setText('mic', mode === 'on' ? 'Stop listening' : mode === 'waiting' ? 'Cancel' : 'Use microphone');
       show(message);
     },
-    reading(hz, silent) {
+    reading(hz, signal) {
+      const silent = signal === 'quiet';
       if (!canCheck()) return;
       if (release) {
         quiet = silent ? quiet+1 : 0;
         if (quiet >= 2) { release = false; status('Play the note again.'); }
         return;
       }
+      unclear = signal === 'unclear' ? unclear+1 : 0;
       quiet = silent ? quiet+1 : 0;
       if (!hz) {
         steady = 0;
-        if (quiet === 10 || (!silent && panel.dataset.pitch)) status('Listening. Play one clear note.');
+        if (quiet === 12) status('Very quiet. Play one string closer to the microphone.');
+        else if (unclear === 7) status('I hear sound but no steady note. Quiet the other strings and try again.');
+        else if (!silent && panel.dataset.pitch) status('Listening. Let one note ring.');
         return;
       }
       const t = current();
@@ -132,7 +136,11 @@ export function checkNote({project, range, lesson, openModal, play, silence}) {
       el('meter').style.setProperty('--reading', Math.max(-48,Math.min(48,cents)) + '%');
       const heard = pretty(spellPitch(midi,s));
       const feedback = result === 'match' ? 'Match' : result === 'low' ? 'Below' : 'Above';
-      setText('result', `${feedback} · ${heard}${result === 'match' ? ' sounds right' : ' heard'}`);
+      const gap = Math.abs(midi - t.midi);
+      const hint = gap===12 ? 'One octave away. Check the string.'
+        : gap===1 ? 'One fret away. Check the fret and string.'
+        : gap===0 ? 'Close. Let the note ring.' : 'Check the string and fret.';
+      setText('result', result==='match' ? `Match · ${heard} sounds right` : `${feedback} · ${heard} heard. ${hint}`);
       setText('precision', `${hz.toFixed(1)} Hz · ${cents>0?'+':''}${cents} cents`);
       steady = result === 'match' && el('follow').checked ? steady+1 : 0;
       if (steady < 5) return;

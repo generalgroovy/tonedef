@@ -30,7 +30,8 @@ export async function noteChecks(browser, origin, {output} = {}) {
         const dest = ctx.createMediaStreamDestination();
         const tone = window.tone = ctx.createOscillator();
         tone.frequency.value = 261.625565;
-        tone.connect(dest);
+        const gain = window.probeGain = ctx.createGain();
+        tone.connect(gain); gain.connect(dest);
         tone.start();
         const track = dest.stream.getAudioTracks()[0];
         window.inputs.push(track);
@@ -70,8 +71,11 @@ export async function noteChecks(browser, origin, {output} = {}) {
     }
     await page.evaluate(()=>window.tone.frequency.value=130.813);
     await page.locator('#note-check[data-pitch="low"]').waitFor();
+    await page.locator('#check-result').filter({hasText:'One octave away'}).waitFor();
     await page.evaluate(()=>window.tone.frequency.value=329.628);
     await page.locator('#note-check[data-pitch="high"]').waitFor();
+    await page.evaluate(()=>window.probeGain.gain.value=0);
+    await page.locator('#check-result').filter({hasText:'Very quiet'}).waitFor();
     await click('#check-play');
     assert.equal(await page.evaluate(()=>window.inputs.at(-1).readyState),'ended');
     await click('#check-mic');

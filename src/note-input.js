@@ -47,7 +47,8 @@ export function noteInput({ state, reading, visible }) {
       if (!track || track.readyState !== 'live') return end('No live microphone found. You can still play by ear.');
       track.onended = track.onmute = () => end(paused);
       ctx.onstatechange = () => { if (ctx.state !== 'running') end(paused); };
-      const {size, detect} = makeDetector(ctx.sampleRate);
+      const detector = makeDetector(ctx.sampleRate);
+      const {size, detect} = detector;
       const input = ctx.createMediaStreamSource(current.stream);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = size;
@@ -61,7 +62,8 @@ export function noteInput({ state, reading, visible }) {
         if (!visible() || ctx.state !== 'running') return end(paused);
         analyser.getFloatTimeDomainData(samples);
         const estimate = detect(samples);
-        reading(current.smooth(estimate), estimate === null);
+        // A noisy or unsteady sound is not a gap between repeated notes.
+        reading(current.smooth(estimate), detector.signal);
         if (session === current) current.tick = setTimeout(tick, 80);
       }
       tick();
