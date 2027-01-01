@@ -1,0 +1,46 @@
+name: Check spoken controls
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'codex/**']
+permissions:
+  contents: read
+concurrency:
+  group: speech-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  nvda:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: npm ci && npm run build
+      - name: Install isolated screen reader and Chromium
+        shell: pwsh
+        run: |
+          $tools = Join-Path $env:RUNNER_TEMP tonedef-reader
+          npm.cmd install --prefix $tools --no-audit --no-fund --package-lock=false playwright@1.57.0 @guidepup/guidepup@0.41.1 @guidepup/setup@0.30.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Push-Location $tools
+          .\node_modules\.bin\playwright.cmd install chromium
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\node_modules\.bin\guidepup.cmd setup --ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\node_modules\.bin\guidepup.cmd install nvda
+          Pop-Location
+      - name: Listen to five controls in the built app
+        shell: pwsh
+        run: |
+          $env:TONEDEF_SCREEN_TOOLS = Join-Path $env:RUNNER_TEMP tonedef-reader
+          $preview = Start-Process -FilePath node -ArgumentList 'scripts/serve.mjs','dist' -WindowStyle Hidden -PassThru
+          try {
+            curl.exe --retry-connrefused --retry 5 --silent --fail http://127.0.0.1:4173/tonedef/build.json
+            node scripts/check-nvda.mjs
+          } finally {
+            if (!$preview.HasExited) { Stop-Process -Id $preview.Id }
+          }
