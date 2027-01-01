@@ -9,19 +9,26 @@ if (process.platform !== 'win32' || process.env.GITHUB_ACTIONS !== 'true')
 const require = createRequire(path.join(process.env.TONEDEF_SCREEN_TOOLS, 'package.json'));
 const { chromium } = require('playwright');
 const { nvda } = require('@guidepup/guidepup');
-const browser = await chromium.launch({ headless:false, args:['--force-renderer-accessibility'] });
+await nvda.start();
 try {
-  const page = await browser.newPage({ viewport:{width:1280, height:800} });
-  await page.goto('http://127.0.0.1:4173/tonedef/');
-  await page.locator('#learn-find').waitFor();
-  await nvda.start();
+  const browser = await chromium.launch({ headless:false, args:['--force-renderer-accessibility'] });
   try {
+    const page = await browser.newPage({ viewport:{width:1280, height:800} });
+    await page.goto('http://127.0.0.1:4173/tonedef/');
+    await page.locator('#learn-find').waitFor();
     await page.bringToFront();
+    await page.locator('#workspace-learn').click();
+    // Allow the reader to attach to the new document. Ask NVDA to report
+    // real keyboard focus. Passive Playwright focus need not generate speech.
+    await pause(900);
     async function listen(selector, expected) {
       const cursor = (await nvda.spokenPhraseLog()).length;
-      await page.locator(selector).focus();
-      for (let i=0; i<40; i++) {
-        await pause(250);
+      const target = page.locator(selector);
+      await target.focus();
+      assert.ok(await target.evaluate(n => n === document.activeElement));
+      for (let attempt=0; attempt<3; attempt++) {
+        await pause(350);
+        await nvda.perform(nvda.keyboardCommands.reportCurrentFocus);
         const recent = (await nvda.spokenPhraseLog()).slice(cursor).join(' ');
         if (expected.test(recent)) {
           console.log('PASS NVDA', selector, recent.slice(-220));
@@ -37,5 +44,5 @@ try {
     await page.locator('#practice-passage > summary').click();
     await listen('#practice-fingering', /fingers/i);
     await listen('#pattern-notation > summary', /sheet music/i);
-  } finally { await nvda.stop(); }
-} finally { await browser.close(); }
+  } finally { await browser.close(); }
+} finally { await nvda.stop(); }
