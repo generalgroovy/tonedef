@@ -126,7 +126,20 @@ export async function notationChecks(browser, origin, { output, width = 390 } = 
     await page.keyboard.press('ArrowUp');
     await fit();
     if (output) {
-      await page.locator('#score-music').evaluate(n => n.scrollIntoView({block:'center'}));
+      // Show the controls and instructions together. Centering only the list
+      // can place the toolbar behind the fixed header on a narrow phone.
+      await score().evaluate(n => n.scrollIntoView({block:'start'}));
+      if (width <= 390) {
+        const hidden = await page.locator('.score-tools button').evaluateAll(buttons =>
+          buttons.filter(button => {
+            const rect = button.getBoundingClientRect();
+            const top = document.querySelector('.topbar').getBoundingClientRect().bottom;
+            const bottom = document.querySelector('.workspace-jumps').getBoundingClientRect().top;
+            const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+            return rect.top < top || rect.bottom > bottom || !button.contains(hit);
+          }).map(b => b.id));
+        assert.deepEqual(hidden, [], 'Score toolbar must be clear of both navigation bars');
+      }
       await page.locator('#score-music').screenshot({ path: path.join(output, width + '-bass-words.png') });
     }
     if (process.env.TONEDEF_AXE_PATH) {

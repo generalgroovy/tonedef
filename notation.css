@@ -3,6 +3,12 @@
 body.recalling-hidden .timeline-panel #pattern-notation { display: none; }
 #score-printout { display: none; }
 #pattern-notation { border-top: 1px solid var(--line); margin-top: 6px; min-width: 0; }
+@media (max-width:1099px), (max-height:699px) {
+  /* Leave room for both sticky navigation bars when opening the score. */
+  .simple-panel :is(#pattern-notation,.score-tools,#score-print-options) {
+    scroll-margin-block: 116px calc(66px + env(safe-area-inset-bottom));
+  }
+}
 #pattern-notation summary { cursor: pointer; min-height: 44px; padding-block: 10px; font-size: .9rem; }
 #pattern-notation p { font-size: .9rem; line-height: 1.5; color: var(--muted); margin: 6px 0 10px; }
 #pattern-notation strong { color: var(--ink); }

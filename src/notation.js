@@ -220,6 +220,10 @@ export function mountNotation({ project, commit, notify, open, range }) {
     if (!details.isConnected) return;
     dock?.querySelector('#score-toggle')?.setAttribute('aria-expanded', String(details.open));
     draw();
+    if (details.open && document.activeElement === details.querySelector('summary') &&
+        viewport?.classList.contains('simple-panel') && getComputedStyle(viewport).overflowY === 'visible') {
+      details.querySelector('.score-tools').scrollIntoView({block:'nearest'});
+    }
     if (viewport && getComputedStyle(viewport).overflowY !== 'visible') {
       if (details.open) {
         viewport.scrollTop += details.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 2;
