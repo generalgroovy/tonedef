@@ -1,5 +1,34 @@
 # Deployment and rollback
 
+## 1.18.0 · build up one note at a time
+
+[Open ToneDef](https://generalgroovy.github.io/tonedef/) · [Hosted build](https://generalgroovy.github.io/tonedef/build.json) · [Candidate browser and build checks](https://github.com/generalgroovy/tonedef/actions/runs/53179209167) · [Windows NVDA](https://github.com/generalgroovy/tonedef/actions/runs/53179209127) · [Main releases](https://github.com/generalgroovy/tonedef/actions/workflows/pages.yml?query=branch%3Amain)
+
+[Candidate b3984fd](https://github.com/generalgroovy/tonedef/commit/b3984fdc4251bc8055779eaba3fd1dd61ffdc8b1) passed all four checks. The 59 runtime files have SHA-256 `5ee4539d30ba5cae6ec5c10c0ed8c84f13b9b292d9c5954cc484fa7644544fe8`. Documentation updates the source revision in the manifest. The project keeps version 2 with an optional `practice.ladder` object. Both archive formats are unchanged.
+
+| Check | 1.17.0 at 6445e2f | 1.18.0 candidate |
+| --- | ---: | ---: |
+| Node tests | 205 | 231 |
+| Chromium checks | 34 | 36 |
+| Focus reports from Windows NVDA | 9 | 13 |
+| Synthetic probes within 10 cents of input | 571 / 990 | 990 / 990 |
+| Covered controls in 30 Tab stops, portrait then landscape | 7 and 11 | 0 and 0 |
+| Keep step and Undo, score closed | 96.5 ms | 14.3 ms |
+| Keep step and Undo, staff and tab open | 231.4 ms | 19.5 ms |
+| Edit and save a large project in memory | 18.41 ms | 9.87 ms |
+| Immediate Undo and save in memory | 4.00 ms | 0.83 ms |
+| Immediate Redo and save in memory | 3.52 ms | 0.85 ms |
+
+**Pattern coverage.** [Exhaustive tests](../tests/build-up.test.mjs) compare 144 small cases against every word of the given length, both traversal orders and direct access through the largest supported rank, 3,874,204,890. [Touch and persistence checks](../scripts/build-up-checks.mjs) include progression, self-checks, returning to a saved level, hiding hints, a conflicting kept step and a direct jump to pattern 108. A separate local Chrome check at 375 × 790 selected all nine levels, then jumped to 3,874,204,890 with ten notes, ten steps, returns and all jumps allowed. Reload, wrap and Undo preserved the expected patterns. Firefox 144.0.2 and WebKit 26.0 also exercised these controls, finger changes, staff and text steps. NVDA reported Build up, Level, Make pattern and Words. An [earlier run](https://github.com/generalgroovy/tonedef/actions/runs/53178587147) found a partly covered toolbar when centering the words list. The score now reserves space for the fixed bars, and the test checks the buttons before running axe. The [keyboard test](../scripts/mobile-focus-checks.mjs) uses 320 × 568 and 640 × 320 after opening More. The earlier tall panel stop is excluded from the control counts.
+
+**Signals.** Run `node scripts/pitch-profile.mjs` with an optional earlier build directory. Each of five signal families uses 198 probes over MIDI 23–88 at 44.1, 48 and 96 kHz with detuning up to 22 cents. The old detector missed the fundamental on both overtone-heavy sets and fell outside tolerance on 23 noisy probes. The new detector passed these particular fixtures. [Browser checks](../scripts/note-checks.mjs) use a virtual stream for permission, pitch messages, silence and shutdown.
+
+**Timing.** Medians on this Windows machine measure different parts of the work. Local Chrome at 1280 × 840 used 128 twelve-note steps and 444 fret buttons, alternating Keep and Undo on the first step through forced layout. Ten actions with the score closed and six with staff and tab open replaced the board 10 and 6 times before, zero after. Both restored the same project. The [browser regression](../scripts/selection-profile.mjs) checks the board, score and saved project.
+
+[Model timings](../scripts/project-profile.mjs) used Node 24.18.0, a 133,209-byte project, 12 warmups and 60 alternating samples per version. Seven decodes of a 2,667,374-byte archive of 20 self-checks had medians of 140.80 and 133.34 ms. The slowest decode rose from 322 to 745 ms on this busy machine. A separate repeated-shape probe over 128 steps took about 4.2 → 5.2 ms for six notes and 9.8 → 6.0 ms for twelve. Neither small sample establishes consistent latency. Times exclude real device storage.
+
+**Release and recovery.** Only main publishes after application and browser jobs pass. The Windows job runs separately. Build clean main and run `npm run verify:live` to compare each served file and the manifest. For rollback, revert the release commits on a branch and repeat the checks. Export current projects and libraries first. Version 1.17 can read the ordinary events but has no Build up controls. See the [hands-on plan](PLAYTEST.md) for the open checks on human learning, actual instruments, phones, assistive use, teaching, printed output and slower hardware.
+
 ## 1.17.0 · practise with your instrument
 
 [Open ToneDef](https://generalgroovy.github.io/tonedef/) · [Hosted build](https://generalgroovy.github.io/tonedef/build.json) · [Candidate browser and build checks](https://github.com/generalgroovy/tonedef/actions/runs/53156825951) · [Windows NVDA](https://github.com/generalgroovy/tonedef/actions/runs/53156825949) · [Main releases](https://github.com/generalgroovy/tonedef/actions/workflows/pages.yml?query=branch%3Amain)

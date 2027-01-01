@@ -10,6 +10,8 @@ Explore guitar and bass on an interactive fretboard. Hear a note, see where to p
 
 **Try a short round.** In Learn, open **Challenge yourself**, choose **Find notes** and pick one string. Start the challenge. **Show me** points out one answer. Tap it, then choose **Next**. At the end, **Review missed** tries those questions again. Choose **Save missed** to keep them for later.
 
+**Build up one note at a time.** Open **Practice → Build up → Make pattern**. Play the two notes. When you can play them comfortably, try **Next pattern** to reverse them. Choose **Level 2 →** when you want a third note. Your speed stays the same.
+
 **Play a short passage.** In Practice select a difficult step. Open **Passage & fingering → Just selected step → Show fingers & easier positions**. Read the diagram, try it and compare any alternative. Under **Check your progress & history**, start a self-check, rate the pass **Needs work**, then **Finish & save**. Open **Practice history** after a reload and choose **Review**.
 
 ToneDef is the main guitar project. Useful melody contours from Guitar Practice Generator and practice cards from GeneralGroovy are included here; those older apps remain references.
@@ -43,23 +45,41 @@ A guitarist can play the same pitch on different strings. ToneDef therefore keep
 
 **Practice** starts with a ready pattern. Press **Play** to hear it. Use **Practice goal** to choose an exercise, then **New pattern** to make it. Under **Shape next pattern** check **Random** only beside choices you want to vary. **Keep step** protects a selected note, chord or rest. Undo restores the previous pattern and settings.
 
+### Choose how hard the next pattern feels
+
+**Build up** starts with two notes and two ways to play them. The preview says **First** until you make the pattern. Changing the choices alone leaves the music in place. Press **Play pattern** to hear the current music. Use **Next pattern**, the back arrow or **Start over** to explore the orders in this level. You can move up or down at any time.
+
+Each of the nine levels adds one available note. Every other level adds one step to play. **Level** chooses a pair of numbers. **Change the challenge** lets you set the two numbers separately, choose a lowest note and jump to a pattern by number. Try four nearby notes and three steps.
+
+| Note order | What changes | Possible patterns with all jumps allowed |
+| --- | --- | ---: |
+| Low to high | Play each group once, going up | 4 |
+| Any order | Rearrange those groups without repeating a note | 24 |
+| Allow returns | A note can come back after a different one | 36 |
+
+The count on screen includes only orders that fit your instrument, the largest jump and any **kept** steps. The same pitch on two strings counts once. If a level does not fit, try fewer notes, start lower or check **Strings, rhythm & reach**. For a kept chord or rest, release it first or choose **Back to regular patterns**. Your regular pattern controls and seed are still there. Use **Undo** to restore an earlier pattern.
+
+### Practise, read and review
+
 **Practise a passage** by opening **Passage & fingering**. Drag its endpoints or enter first and last step numbers. The middle grip moves the whole group. **Whole pattern** restores the full scope. **Play along** follows the guide. **Listen → play** alternates the guide with your own turn over a click. **Repeat** continues that cycle. An optional one-bar count-in runs once per start. Escape stops playback.
 
-Under **Passage & fingering**, **Check one note at a time** starts at the selected step when it is in range. Use the arrows or turn on **Move on when I match**. Rest between repeated notes. Chords become one target per string. A steady pitch within about 15 cents counts as a match. This checks pitch only. The same note on a different string sounds at the same frequency.
+Under **Passage & fingering**, **Check one note at a time** starts at the selected step when it is in range. Use the arrows or turn on **Move on when I match**. Rest between repeated notes. Chords become one target per string. A steady pitch within about 15 cents counts as a match. This checks pitch only. The same note on a different string sounds at the same frequency. If the sound is very quiet or unclear, the guide suggests what to try. It also calls out a one-fret or one-octave difference.
 
-**Show fingers & easier positions** numbers the fretting fingers from 1 (index) to 4 (little finger). A barre uses one finger across several strings. The diagram mirrors a left-handed neck. Use **Reach & barres** for a shorter reach or separate fingers. These suggestions estimate what fits. Choose a comfortable shape and skip one that feels awkward.
+**Show fingers & easier positions** numbers the fretting fingers from 1 (index) to 4 (little finger). A barre uses one finger across several strings. The diagram mirrors a left-handed neck. Use **Reach & barres** for a shorter reach or separate fingers. These suggestions estimate what fits. Choose a comfortable shape and skip one that feels awkward. Move to the next step for a cue about which fingers can stay in place. Expand the cue to see what moves when several fingers change.
 
 To personalize the guide, enter your **Scale length** in millimetres. Choose a shape you already play easily and use its fret spacing as your limit, or enter a reach directly. **Remember for guitar** and **Remember for bass** store separate settings in this browser. You can reset either one.
 
-Compare **Current** with **Suggested** for a passage or **Try another position** for one step. Read why a step stays where it is. An alternative may suit your fingers even when it takes more movement. Changing strings can change a string-crossing drill. The preview keeps pitch, spelling, strum order, locks and timing. Apply when ready. Undo restores the original.
+Compare **Current** with **Suggested** for a passage or **Try another position** for one step. For several alternatives, try **Smallest fret gap first** to compare reaches. Read why a step stays where it is. An alternative may suit your fingers even when it takes more movement. Changing strings can change a string-crossing drill. The preview keeps pitch, spelling, strum order, locks and timing. Apply when ready. Undo restores the original.
 
 **Sheet music & rhythm** opens by the pattern in Practice and Studio. Choose a step on the staff to change its length, split it into two or three equal parts, or add a rest of the same length after it. Use Left and Right, then Enter, to select by keyboard. A split keeps the total duration. Adding a rest extends it. Adding one step reverses later alternate strokes. Kept steps stay protected.
 
 **Tab** lines up your string and fret numbers with the staff. Read string 1 at the top. Use the fret numbers on the neck, even with a capo. Parentheses mean keep holding. **Print / PDF** offers the whole pattern, passage or one step, with or without tab. Choose Save as PDF in the browser print window when available.
 
+**Words** gives one instruction per step, including open strings, frets, pitches, rests and how many clicks to hold. A tied note stays one step. Use Up and Down to move through the list. For a paper copy or selectable text in a PDF, choose **Print / PDF → Layout → Steps in words**.
+
 **Understand each move:** select a card or use the arrows below the neck. The step guide shows its pitches, position, duration, picking and spelled interval from the previous note. For chords it describes lowest-note movement and directs deeper analysis to Studio. **Hear** previews the selected step with its original picking direction.
 
-**Check your progress & history** lets you mark **Clean pass** or **Needs work** on your own instrument. Three consecutive clean passes offer an optional 5 bpm increase. Changing tempo resets the streak. After a passage or music change you can save the last rated version until you reload or discard it. **Finish & save** adds a note and a local snapshot. **Practice history** suggests passages whose last rating at that exact speed was **Needs work**. A clean pass at a slower tempo leaves the faster target available. Self-checks use only your ratings. Elapsed time includes breaks.
+**Check your progress & history** lets you mark **Clean pass** or **Needs work** on your own instrument. Three consecutive clean passes offer an optional 5 bpm increase. In Build up you can also try the next level. Both choices wait for you. Changing tempo resets the streak. After a passage or music change you can save the last rated version until you reload or discard it. **Finish & save** adds a note and a local snapshot. **Practice history** suggests passages whose last rating at that exact speed was **Needs work**. A clean pass at a slower tempo leaves the faster target available. Self-checks use only your ratings. Elapsed time includes breaks.
 
 **Order, rhythm & picking** includes eight rhythms with counting cues for uneven patterns. Try swing eighths, gallop, reverse gallop or 3 + 3 + 2. They apply when you generate. A previously saved pattern keeps its notes and timing. Opting into rhythm randomization now samples a larger list, so an older seed can produce a different choice.
 

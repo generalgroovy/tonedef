@@ -1,14 +1,13 @@
 # Roadmap
 
-ToneDef 1.17 lets players check one note, adjust the finger guide, read or print a staff with tab and find saved passages. See [how it works](../LEARNING.md), [what was verified](DEPLOYMENT.md) and [the hands-on test plan](PLAYTEST.md).
+ToneDef 1.18 adds a two-note starting point and nine levels with exact pattern counts. Players can also read a passage in words, check a single pitch and follow changes between grips. See [how it works](../LEARNING.md), [what was verified](DEPLOYMENT.md) and [the hands-on test plan](PLAYTEST.md).
 
 ## Next work in order of expected value
 
-1. **Observe first use on guitar and bass.** Try the [two short exercises](PLAYTEST.md) with new and experienced players across ages. Look for an unprompted first sound, correct string, comfortable reach and a successful return to a saved task. Compare input with an independent tuner across microphone types, low notes and room noise before adjusting thresholds.
-2. **Check physical phones and assistive use.** Exercise iOS Safari and Android Chrome, VoiceOver and TalkBack, operating system interruptions and permission indicators. Check multitouch cancellation, scroll, enlarged text, keyboard focus and the hidden challenge in both orientations.
-3. **Improve hand guidance from observed problems.** Compare suggested and preferred positions on short and long scales, with and without barres. Check whether a blocked example explains the next action. Evaluate string width or technique only when the current measurements fall short.
-4. **Read the printouts with teachers.** Test dense chords and repeated accidentals, tied notes across lines, compound rhythms, triplets, page turns and printer margins. Check screen reader access to exported PDFs separately. Consider independent voices or editable score interchange after the teaching cases are clear.
-5. **Profile the remaining large operations.** Selection and paging now avoid many unnecessary elements. Measure full edits, Undo, score opening, review ranking and archive restore on modest hardware. Consider separate history summaries if reading full snapshots still causes stalls.
+1. **Observe learners on real instruments.** Try [Build up](PLAYTEST.md#build-up-at-the-players-pace) with new and experienced players across ages. Look for an unprompted first sound, correct string and voluntary change in difficulty. Compare the pitch guide with a tuner on guitar and bass across microphones, attacks and room noise.
+2. **Check physical phones and assistive use.** Exercise iOS Safari and Android Chrome with VoiceOver and TalkBack. Test interruptions, permission indicators, enlarged text, hidden hints, focus after changing levels, scrolling and multitouch in both orientations.
+3. **Review teaching cues with players and teachers.** Compare actual anchor fingers, barres and comfortable alternatives across scale lengths. Read tied passages in words, on staff and tab, and on paper. Check printer margins, awkward page turns, independent PDF reading and the new accidental reminders.
+4. **Profile the remaining large operations.** Keep and Undo can reuse the board. Measure full score edits and opening, review ranking and archive restore on modest hardware. Recheck slow outliers in decoding and simple hand shapes before introducing separate summaries or more caches.
 
 ## More instruments
 

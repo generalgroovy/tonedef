@@ -27,6 +27,7 @@ Spelling adds information that MIDI alone cannot supply. Interval quality depend
 | 1 | Pitch, spelling, chord recognition and intervals | [theory.js](src/theory.js), [interval-view.js](src/interval-view.js), [analysis-context.js](src/analysis-context.js) |
 | 2 | Project schema, presets, validation, retuning, history and file exchange | [model.js](src/model.js), [project-storage.js](src/project-storage.js), [projects.js](src/projects.js), [ui.js](src/ui.js) |
 | 3 | Exercises, seeded search and background generation | [exercises.js](src/exercises.js), [generator.js](src/generator.js), [practice-options.js](src/practice-options.js), [generation.js](src/generation.js), [generation-worker.js](src/generation-worker.js) |
+| 3a | Count and retrieve graded patterns | [combinations.js](src/combinations.js), [build-up.js](src/build-up.js), [build-up-view.js](src/build-up-view.js) |
 | 4 | Plan attacks, synthesize or export them and handle gestures | [audio.js](src/audio.js), [timbre.js](src/timbre.js), [midi.js](src/midi.js), [expression.js](src/expression.js) |
 | 4a | Check one physical note on request | [check-note.js](src/check-note.js), [note-input.js](src/note-input.js), [pitch.js](src/pitch.js) |
 | 5 | Lessons, exercises and answer scoring | [learning.js](src/learning.js), [recall-round.js](src/recall-round.js), [recall.js](src/recall.js) |
@@ -70,11 +71,39 @@ Example for a move from s1:3 to s2:2 with fixed tonic. Only the two positions ne
 
 In Practice, `selectStep` can also update the board in place. It still calls `commit` for validation, Undo, passage tracking and persistence. A callback then updates the card, lock, position highlights, guide, score and print selection. Changing the editor mode, entering setup or having a result to dismiss uses the usual render. The [large project check](scripts/selection-profile.mjs) measures click through layout, verifies all 12 positions and requires zero discarded boards across ten choices.
 
+For a selection or **Keep step**, `commitPractice` records the change type against the previous snapshot in a `WeakMap`. Undo and Redo can patch that same view if the passage and workspace still agree. `syncScoreLock` updates the cached plan even when folded. A lock during Build up changes the feasible orders, so it gets a full refresh. [Profile this path](scripts/selection-profile.mjs) with the score open and verify the same SVG survives.
+
+Project drafts stay independent. The [model](src/model.js) copies ordinary project data with a reference map and falls back to native cloning for unusual fields. [Storage](src/project-storage.js) compares the actual current text with the last observed save to detect another tab. It can reuse validation of the previous serialized bytes on immediate Undo. Object identity would be unsafe because a draft can change in place.
+
 ### Generate a playable pattern
 
 Choose a goal, then press **New pattern**. The goal sets constraints. `runGeneration` delegates to `createGeneration`. Keep one active worker and a project snapshot. A replacement cancels the old worker. A stale message cannot commit, restore focus or overwrite a later error. Opening a dialog cancels the pending render so a file selection or note survives. Practice chooses only settings flagged for variation and advances the seed. A free melody can use a fast walk. A constrained contour prunes unreachable pitches backward from the final step, then picks a path forward. A locked pitch fixes a layer. Rests consume time without advancing the melodic contour. Structured sequences use offsets in the collection, so a third can span three or four semitones.
 
 The worker sends a candidate or a reason for failure. The app checks request identity and the starting snapshot before committing. A cancelled request or a late result after an edit cannot replace the user's newer project. The JSON snapshot preserves edits and locks that a seed alone cannot reproduce.
+
+### Count a level and jump to a pattern
+
+Start in **Practice → Build up**. `changeLadder` stores `{pool, size, kind, start, rank}` under `practice.ladder`. Zero rank means preview. The [view](src/build-up-view.js) and generation worker share [one planning function](src/build-up.js). Start with playable positions from the instrument and chosen strings. Group by sounding MIDI pitch so two fingerings of C4 count once. Choose a window of `n` pitches and plan `k` steps. A kept step fixes a particular pitch at that index and retains its exact original event.
+
+| Order | Count if every jump fits and nothing is kept | n = 4, k = 3 |
+| --- | --- | ---: |
+| Low to high | C(n, k) | 4 |
+| Any order | n! / (n − k)! | 24 |
+| Allow returns | n × (n − 1)^(k − 1) | 36 |
+
+The first two match [combinations and permutations](https://docs.python.org/3/library/itertools.html#itertools.combinations) on distinct, sorted inputs. The last allows a return only after a different note. With real jumps and locks the formulas are upper bounds. The [counter](src/combinations.js) memoizes legal suffix counts.
+
+```text
+ways(step, last, used) =
+    1                                      if step == k
+    sum ways(step + 1, i, update(used, i)) for each legal next pitch i
+```
+
+Only permutations need the ten-bit used set. Rising groups require `i > last`. Returning orders require `i ≠ last`. Each transition checks the fixed step and semitone gap. At most `O(k n²)` work is needed without a mask. With a mask the step equals the number of set bits, so an upper bound is `O(n² 2ⁿ)` work and `O(n 2ⁿ)` stored counts. The largest total is 10 × 9⁹ = 3,874,204,890. Keep counts in a JavaScript Number, never a signed bitwise accumulator.
+
+To retrieve rank 7 with four pitches and three distinct steps, count the six orders starting on the first pitch. Skip that whole branch, subtract six and take rank 1 in the next branch. After counting, retrieval takes at most `k × n` branch checks. The player view rotates the starting branch at each depth to introduce the new pitch early. This changes ordering without changing membership. The worker commits only against the original project snapshot.
+
+On the default guitar in C major with a seven-semitone limit, the nine levels use 2 through 10 pitches and `[2,2,3,3,4,4,5,5,6]` steps. Any order has `[2,6,24,60,288,518,2392,3812,16812]` results. Treat the count as variety. Physical ease, recall and speed vary by player. The [challenge point framework](https://pubmed.ncbi.nlm.nih.gov/15130871/) motivates separating task demands from learner skill. Compared with [speed training](https://www.soundslice.com/help/en/player/basic/286/speed-training/), ToneDef also offers a change in pitch choices at a fixed tempo. Three self-reported clean passes offer a choice. The level schedule is a design hypothesis for [hands-on testing](docs/PLAYTEST.md).
 
 ### Retune a chord
 
@@ -103,11 +132,15 @@ For scale length L, spacing from fret a to b is `L × (2^(-a/12) − 2^(-b/12))`
 
 `stepOptions` checks one step independently. It can show a reachable alternative that would raise the passage cost. The player can apply just that position and Undo it. When there is no placement, the guide identifies a lock, an ordering constraint or a specific failed example. A rejected example need not explain every other rejection.
 
+Look for [anchor fingers](https://www.justinguitar.com/guitar-lessons/how-to-use-anchor-fingers-b1-109) in [hand.js](src/hand.js). Preserve candidate grips with different shared contacts even if their hand centers agree. Reward keeping the same finger on the same fret with the same outer string endpoints. A barre can stay while fingers above it change. `fingerChange` derives keep, move, lift and place from the selected grips. The first step in a passage has no incoming instruction. A rest or open shape leaves no fingers to keep. **Smallest fret gap first** sorts alternatives by millimetres, then movement. String spacing and individual anatomy remain unmodelled.
+
 ### Read and edit rhythm
 
 [Standard notation](https://www.w3.org/2021/06/musicxml40/tutorial/notation-basics/) is derived from the same 96 ticks per quarter as playback and MIDI. `scorePlan` splits each duration at bar lines. Within a bar a small table finds a low-cost sum of conventional values. Ties join pieces of the same sounding event. Unsuitable lengths retain an exact tick label. `staffLayout` maps spelled pitches to lines, adds an octave to written guitar and bass pitches and places an octave indicator under the clef. A transparent keyboard button spans all fragments of its event.
 
 The rhythm pass preserves compound pulses, groups mixed 3:2 values within the bar and keeps exact ticks for unsupported lengths. Staff and tab share the same horizontal positions. A [string number](https://www.w3.org/2021/06/musicxml40/musicxml-reference/elements/string/) and [fret number](https://www.w3.org/2021/06/musicxml40/musicxml-reference/elements/fret/) preserve physical identity even for unisons. ToneDef counts frets from the nut. Parentheses continue a hold. A blank column is silent.
+
+A [text alternative for a complex graphic](https://www.w3.org/WAI/tutorials/images/complex/) can share its source data. **Words** and print both call `stepWords` once per original event. Divide duration by the metronome pulse from playback. Keep unfamiliar fractions exact in ticks. Printed systems can split a held event into several fragments. Mark continuations and restate altered pitches when a new line begins inside a bar. A tick-only placeholder cannot set the accidental state. Compare [LilyPond’s accidental rules](https://lilypond.org/doc/v2.26/Documentation/internals/scheme-functions) when changing this policy.
 
 On [beforeprint](https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Media_queries/Printing), rebuild only the chosen steps as printable lines with their original step numbers, bar and pulse. The browser paginates these lines. `afterprint` removes the temporary markup. The saved pattern never contains SVG or page breaks.
 
@@ -116,8 +149,8 @@ On [beforeprint](https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Media_q
 From **Find C on the neck → Try on your instrument**, `noteLists` resolves string 2, fret 1 on a standard guitar to C4. A passage expands each chord into string targets and skips rests. The estimate uses pitch alone, so a different position producing the same C4 can also match. [Playing by ear](https://www.fender.com/online-guitar-tuner/) stays available without input permission.
 
 1. Only a press of **Use microphone** requests [getUserMedia](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia). An unanswered request expires in the app after 45 seconds. Each request owns a session object. If a late grant no longer owns that session, [stop every track](https://developer.mozilla.org/en-US/docs/Web/API/MediaStreamTrack/stop) immediately.
-2. Connect input to an analyser. There is no recorder or speaker connection. Every 80 ms, look at roughly 120 ms of recent samples. An adaptation of [YIN](https://pubmed.ncbi.nlm.nih.gov/12002874/) estimates the period independently of the expected pitch. Find the first reliable minimum of the normalized difference between a window and its delayed copy. Refine the period with a parabola and divide sample rate by period.
-3. Reject quiet or unstable input. Take the median of three consistent estimates. Compute `1200 × log2(heard / target)` cents. Only the rounded result within ±15 is a match. Keep changing numbers outside the [spoken status](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html). Optional automatic advance needs five matching readings. Repeated notes also require a break.
+2. Connect input to an analyser. There is no recorder or speaker connection. Every 80 ms, look at roughly 120 ms of recent samples. An adaptation of [YIN](https://pubmed.ncbi.nlm.nih.gov/12002874/) estimates the period independently of the expected pitch. Find the first reliable minimum of the normalized difference between a window and its delayed copy. Refine the period with a parabola and divide sample rate by period. For a strong overtone, check whether a longer period fits the waveform substantially better at fractional sample offsets. Refine over several cycles when space permits. See [the synthetic comparison](scripts/pitch-profile.mjs).
+3. Reject quiet or unstable input. Take the median of three consistent estimates. Compute `1200 × log2(heard / target)` cents. Only the rounded result within ±15 is a match. Keep changing numbers outside the [spoken status](https://www.w3.org/WAI/WCAG22/Understanding/status-messages.html). Optional automatic advance needs five matching readings. Repeated notes also require two quiet readings. An unclear sound does not count as a release.
 4. Close the input on cancel, hiding the page, interruption, a reference sound or three minutes of listening. Leave the project and self-ratings untouched. [Browser fixtures](scripts/note-checks.mjs) substitute a Web Audio stream before navigation so the test cannot open a hardware microphone.
 
 For a real split into three, `rhythmEdit` makes independent attacks of 32 + 32 + 32 ticks from one quarter, giving each copy fresh event and note IDs. It returns validated music and adjusted passage bounds to one Undo transaction. Later alternate strokes follow their new step numbers. Independent rhythmic voices would require a new timing model.
@@ -183,7 +216,7 @@ For the Firefox and WebKit workflow, serve the build with `npm run preview` and 
 
 - Start with `node --test tests/recall-round.test.mjs` to debug scoring. On a constrained computer use `node --test --test-concurrency=1 tests/*.test.mjs`.
 - Set breakpoints in `commit`, the worker message handler and `Player.playPlan`. Inspect the event ID, absolute fret, MIDI value and scheduled start separately.
-- [Browser checks](scripts/check-layout.mjs) serve the built app and a historical comparison using a local ephemeral port. Screenshots and measurements land in `test-results/compact-ui/`. A shallow clone may lack the comparison commit.
+- [Browser checks](scripts/check-layout.mjs) serve the built app and a historical comparison using a local ephemeral port. Screenshots and measurements land in `test-results/compact-ui/`. A shallow clone may lack the comparison commit. The [keyboard probe](scripts/mobile-focus-checks.mjs) checks focused controls against both fixed bars, following [WCAG focus visibility](https://www.w3.org/WAI/WCAG22/Understanding/focus-not-obscured-minimum).
 - Add new public modules to [the build allowlist](scripts/build.mjs). Unexpected files in `dist/` stop the build. Move them aside and rerun. [Pages](.github/workflows/pages.yml) publishes only main after application, Chromium and portability checks pass. On the deployed commit rebuild and run `npm run verify:live` for the HTTPS byte comparison.
 
 ## Rebuild milestones and exercises
@@ -206,6 +239,9 @@ For the Firefox and WebKit workflow, serve the build with `npm run preview` and 
 | 14 | Estimate one pitch | Check the [synthetic plucks](tests/pitch.test.mjs). Transpose by an octave and expect a mismatch. Grant a delayed request after closing and verify the input track ends. |
 | 15 | Personalize a hand shape | Change scale length with fixed frets. Verify the width changes proportionally and a saved guitar choice leaves bass alone. See [reach tests](tests/hand-profile.test.mjs). |
 | 16 | Print one passage | Compare the tab of the [two bass positions](docs/examples/bass-C.json). Both pitches are C2. The fret numbers must differ. Check the [printed score tests](tests/score-print.test.mjs). |
+| 17 | Build a four-note level | Enumerate independently and compare all 4, 24 and 36 orders. Lower the jump, lock one step and repeat the [rank tests](tests/build-up.test.mjs). |
+| 18 | Read a tied note in words | Compare a step that crosses a bar with [the print tests](tests/score-print.test.mjs). Hold once for the full duration. |
+| 19 | Optimize Undo | Run `node scripts/project-profile.mjs` with an optional earlier build directory. Check snapshot isolation, rejected writes and exact recovery before comparing medians. |
 
 To add a rhythm, update the schema choice list and `RHYTHM_PATTERNS`. Add the counting cue and cycle in ticks. Verify even spacing, locked slots, rests and seeded choices with [rhythm tests](tests/rhythm.test.mjs). Preserve existing IDs because saved projects refer to them.
 
