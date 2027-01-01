@@ -41,6 +41,24 @@ export async function notationChecks(browser, origin, { output, width = 390 } = 
     assert.equal(await tab.evaluate(n => Number(n.getAttribute('x'))),
       await page.locator('[data-staff-step="1"]').first().evaluate(n => n.transform.baseVal.getItem(0).matrix.e));
     assert.match(await page.locator('#score-step-0').getAttribute('aria-label'), /String \d+, fret \d+/);
+    const keep = () => click('.simple-pattern-actions [data-action="lock-event"]');
+    await keep();
+    assert.match(await page.locator('#score-step-0').getAttribute('aria-label'), /kept/);
+    assert.equal(await page.locator('#score-length').isDisabled(), true);
+    await click('[data-action="undo"]');
+    assert.doesNotMatch(await page.locator('#score-step-0').getAttribute('aria-label'), /kept/);
+    assert.equal(await page.locator('#score-length').isEnabled(), true);
+    await click('#score-words');
+    await click('#score-summary');
+    assert.equal(await score().getAttribute('open'), null);
+    await keep();
+    await click('#score-summary');
+    await page.locator('#score-length:disabled').waitFor();
+    assert.match(await page.locator('#score-step-0').innerText(), /kept/);
+    await click('[data-action="undo"]');
+    assert.doesNotMatch(await page.locator('#score-step-0').innerText(), /kept/);
+    assert.equal(await page.locator('#score-length').isEnabled(), true);
+    await click('#score-words');
     await page.evaluate(() => { window.scoreSvg = document.querySelector('.score-sheet > svg'); });
     assert.deepEqual(await saved(), original);
     await fit();
@@ -99,6 +117,32 @@ export async function notationChecks(browser, origin, { output, width = 390 } = 
     await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
     await page.locator('#score-print-range').selectOption('all');
     await page.locator('#score-print-tab').check();
+    await click('#score-words');
+    assert.equal(await page.locator('#score-print-layout').inputValue(), 'words');
+    assert.equal(await page.locator('#score-print-tab').isVisible(), false);
+    assert.match(await page.locator('#score-step-0').innerText(), /one third of a pulse/);
+    await page.locator('#score-step-0').press('ArrowDown');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'score-step-1');
+    await page.keyboard.press('ArrowUp');
+    await fit();
+    if (output) {
+      await page.locator('#score-music').evaluate(n => n.scrollIntoView({block:'center'}));
+      await page.locator('#score-music').screenshot({ path: path.join(output, width + '-bass-words.png') });
+    }
+    if (process.env.TONEDEF_AXE_PATH) {
+      const violations = await page.evaluate(async () => (await window.axe.run(document.querySelector('#pattern-notation'),
+        { runOnly: { type: 'tag', values: ['wcag2a','wcag2aa','wcag21a','wcag21aa','wcag22aa'] } })).violations
+        .map(v => [v.id,v.nodes.map(n => [n.target, n.failureSummary])]));
+      assert.deepEqual(violations, [], 'axe step-by-step reading');
+    }
+    await click('#score-print-run');
+    assert.equal(await printed.locator('tbody tr').count(), split.events.length);
+    assert.equal(await printed.locator('svg').count(), 0);
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    if (browser.browserType().name() === 'chromium' && output)
+      await page.pdf({ format: 'A4', path: path.join(output, width + '-bass-words.pdf') });
+    await click('#score-words');
+    assert.equal(await page.locator('#score-print-layout').inputValue(), 'music');
     if (browser.browserType().name() === 'chromium') {
       await page.evaluate(() => window.addEventListener('beforeprint', () => {
         const parts = [...document.querySelectorAll('#score-printout [data-staff-step]')];
@@ -127,7 +171,7 @@ export async function notationChecks(browser, origin, { output, width = 390 } = 
     await fit();
     assert.deepEqual(await saved(), split);
     assert.deepEqual(errors, []);
-    return ['synchronized staff and tab, kept steps and keyboard selection', 'duration, triplet split, passage adjustment and rest Undo', 'passage, step and full score printing', 'hidden hints, reload and Studio'];
+    return ['synchronized staff and tab, kept steps and keyboard selection', 'duration, triplet split, passage adjustment and rest Undo', 'passage, step and full score printing', 'step-by-step reading and text print', 'hidden hints, reload and Studio'];
   } finally {
     await page.close();
   }

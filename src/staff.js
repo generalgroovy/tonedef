@@ -20,6 +20,9 @@ function accidental(sign) {
 }
 
 function headsFor(part, altered) {
+  // A tick label has no written notehead. It cannot change the accidental
+  // the reader has actually seen on that line or space.
+  if (part.custom) return { heads: [], padding: 20, inkRight: 20 };
   // Duplicated pitches share one notehead. Keep every physical note in
   // the accessible label, selection and project. Seconds straddle the stem.
   const pitches = [...new Map(part.pitches.map(p => [p.position + p.signs, p])).values()];
@@ -48,7 +51,7 @@ function headsFor(part, altered) {
     if (sign) {
       // Stagger accidentals close enough to touch, allowing double signs.
       while (columns[lane] && Math.abs(columns[lane].y - y) < 25) lane++;
-      columns[lane] = { y, width: Math.max(columns[lane]?.width ?? 0, sign.length * 11) };
+      columns[lane] = { y, width: Math.max(columns[lane]?.width ?? 0, sign.length * 11 + 2) };
     }
     return { y, dx, sign, lane };
   });
@@ -135,8 +138,16 @@ function glyph(part) {
 const HEADER = 67, STRING_GAP = 18;
 
 function measure(plan, source, start, limit) {
-  let x = HEADER, barBreak = 0, beatBreak = 0;
+  let x = HEADER, barBreak = 0, beatBreak = 0, stepBreak = 0;
   const altered = new Map(), row = [];
+  // A line break can fall inside a bar. Restate any earlier alteration on
+  // its next use, including a natural that cancels it on this new line.
+  const seen = new Set();
+  for (let i = start - 1; i >= 0 && source[i].bar === source[start].bar; i--) {
+    if (source[i].custom) continue;
+    for (const p of source[i].pitches) if (!seen.has(p.position) && p.signs) altered.set(p.position, 'reminder');
+    for (const p of source[i].pitches) seen.add(p.position);
+  }
   for (let i = start; i < source.length;) {
     const first = source[i];
     // Never cut a bracket at a system break. At the edges of a selected
@@ -157,9 +168,10 @@ function measure(plan, source, start, limit) {
     if (x + 7 > limit && before) {
       // Prefer a complete measure, then a complete beat if it would
       // leave too much empty paper. A very dense group can scale to fit.
-      return row.slice(0, barBreak || beatBreak || before);
+      return row.slice(0, barBreak || beatBreak || stepBreak || before);
     }
-    if (x > limit * 0.54) {
+    if (x > limit * 0.54 && row.at(-1).index !== source[i]?.index) {
+      stepBreak = row.length;
       const end = row.at(-1).start + row.at(-1).ticks;
       if (end % plan.barTicks === 0) barBreak = row.length;
       else if (end % plan.beatTicks === 0) beatBreak = row.length;

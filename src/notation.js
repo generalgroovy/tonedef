@@ -1,11 +1,11 @@
 import { MAX_EVENTS, PPQ } from './model.js';
 import { esc } from './ui.js';
-import { LENGTHS, scorePlan, rhythmEdit } from './score.js';
+import { LENGTHS, pulseGuide, scorePlan, rhythmEdit, stepWords } from './score.js';
 import { staffLayout } from './staff.js';
 import { registerScorePrinter } from './print-score.js';
 
 const plans = new WeakMap();
-let showTab = false;
+let showTab = false, showWords = false;
 
 function lengthLabel(ticks) {
   const name = LENGTHS.find(([n]) => ticks === n);
@@ -23,6 +23,14 @@ function tabText(e) {
 function address(e) {
   const offset = e.offset ? ` + ${e.offset} ticks` : '';
   return `Step ${e.index + 1} · Bar ${e.bar} · Pulse ${e.pulse}${offset}`;
+}
+
+function statusText(e, outside) {
+  return (e.locked ? ' · kept' : '') + (outside ? ' · outside passage' : '');
+}
+
+function staffLabel(e, outside) {
+  return `${address(e)} · ${pitchText(e)}${tabText(e)} · ${lengthLabel(e.duration)}${statusText(e, outside)}`;
 }
 
 function controls(e, count) {
@@ -46,16 +54,23 @@ function controls(e, count) {
 }
 
 function paper(plan, selected, range) {
-  const { width, svg, spans, sticky } = staffLayout(plan, { tab: showTab });
+  const layout = showWords ? null : staffLayout(plan, { tab: showTab });
   const buttons = plan.events.map((e, i) => {
-    const span = spans[i];
     const outside = range && (i + 1 < range.min || i + 1 > range.max);
-    const label = `${address(e)} · ${pitchText(e)}${tabText(e)} · ${lengthLabel(e.duration)}${e.locked ? ' · kept' : ''}${outside ? ' · outside passage' : ''}`;
-    return `<button id="score-step-${i}" class="score-step${outside?' score-outside':''}"
-      data-score-id="${esc(e.id)}" data-step-jump="${i}" aria-label="${esc(label)}" aria-pressed="${e === selected}"
-      tabindex="${e === (selected ?? plan.events[0]) ? 0 : -1}" style="left:${span.left}px;width:${span.width}px">
+    const attrs = `id="score-step-${i}" class="score-step${outside?' score-outside':''}"
+      data-score-id="${esc(e.id)}" data-step-jump="${i}" aria-pressed="${e === selected}"
+      tabindex="${e === (selected ?? plan.events[0]) ? 0 : -1}"`;
+    if (showWords) {
+      const { when, action, positions, timing } = stepWords(e, plan);
+      return `<li><button ${attrs}><span>Step ${i + 1}</span><b>${when}${statusText(e, outside)}</b>
+        <em>${action} · ${timing}</em>${positions.map(s => `<small>${esc(s)}</small>`).join('')}</button></li>`;
+    }
+    const span = layout.spans[i];
+    return `<button ${attrs} aria-label="${esc(staffLabel(e, outside))}" style="left:${span.left}px;width:${span.width}px">
       <span>${i+1}</span></button>`;
   }).join('');
+  if (showWords) return `<ol class="score-words" role="list">${buttons}</ol>`;
+  const { width, sticky, svg } = layout;
   return `<div class="score-sheet" style="width:${width}px">
     ${sticky ? `<div class="score-sticky">${sticky}</div>` : ''}${svg}${buttons}</div>`;
 }
@@ -67,8 +82,9 @@ function scoreView(project, range, plan) {
   const passage = range && (range.min > 1 || range.max < count);
   const capo = project.settings.capo;
   return `<div class="score-tools">
-      <p class="score-intro">${plan.bass ? 'Bass clef' : 'Treble clef'} · ${plan.meter} · Tap a step to edit it.</p>
-      <button id="score-tab" aria-pressed="${showTab}" aria-controls="score-music">Tab</button>
+      <p class="score-intro">${plan.bass ? 'Bass clef' : 'Treble clef'} · ${plan.meter}</p>
+      <button id="score-tab" aria-pressed="${showTab && !showWords}" aria-controls="score-music">Tab</button>
+      <button id="score-words" aria-pressed="${showWords}" aria-controls="score-music">Words</button>
       <button id="score-print" aria-expanded="false" aria-controls="score-print-options">Print / PDF</button>
     </div>
     <div id="score-print-options" hidden>
@@ -77,15 +93,20 @@ function scoreView(project, range, plan) {
         ${passage ? `<option value="passage" selected>Passage · steps ${range.min}–${range.max}</option>` : ''}
         <option value="step" ${selected ? '' : 'disabled'}>Selected step${selected ? ' ' + (selected.index + 1) : ''}</option>
       </select></label>
-      <label><input id="score-print-tab" type="checkbox" checked> Include tab</label>
+      <label>Layout<select id="score-print-layout">
+        <option value="music">Sheet music</option>
+        <option value="words" ${showWords ? 'selected' : ''}>Steps in words</option>
+      </select></label>
+      <label id="score-print-tab-label" ${showWords ? 'hidden' : ''}><input id="score-print-tab" type="checkbox" checked> Include tab</label>
       <button id="score-print-run" class="primary">Print or save PDF</button>
       <p>To save a copy, choose Save as PDF in the print window if available.</p>
     </div>
-    <div id="score-music" class="score-scroll" role="group" aria-label="Full pattern in staff notation">
+    <div id="score-music" class="score-scroll" role="group" aria-label="Full pattern, choose a step to edit it">
       ${paper(plan, selected, range)}
     </div>
     <div id="score-edit">${controls(selected, count)}</div>
-    <p id="score-tab-key" ${showTab ? '' : 'hidden'}>Top line is string 1. Play the numbered frets${capo ? `, counting from the nut. Capo at fret ${capo}` : '. 0 means open'}. Keep holding notes in parentheses.</p>
+    <p id="score-words-key" ${showWords ? '' : 'hidden'}>${pulseGuide(plan)} String 1 is at the top. Choose a step to edit its length.</p>
+    <p id="score-tab-key" ${showTab && !showWords ? '' : 'hidden'}>Top line is string 1. Play the numbered frets${capo ? `, counting from the nut. Capo at fret ${capo}` : '. 0 means open'}. Keep holding notes in parentheses.</p>
     ${plan.parts.some(p => p.custom) ? '<p>Lengths marked “t” use exact ticks in place of a music symbol. A quarter note lasts 96 ticks.</p>' : ''}
     <details class="score-help" id="score-help"><summary>How to read and edit</summary>
       <p>Read left to right. The steps at the top match your pattern cards. Notes above each other sound together. A curved tie holds a note across two lengths. A rest means silence. A 3 over notes means three fit in the time of two. A single triplet shows 3:2.</p>
@@ -100,6 +121,12 @@ function scoreView(project, range, plan) {
 function reveal(step) {
   const track = step?.closest('.score-scroll');
   if (!track?.clientWidth) return;
+  if (step.closest('.score-words')) {
+    const item = step.getBoundingClientRect(), box = track.getBoundingClientRect();
+    if (item.top < box.top || item.bottom > box.bottom)
+      track.scrollTop += item.top - box.top - Math.max(0, box.height - item.height) / 2;
+    return;
+  }
   const left = track.querySelector('.score-sticky')?.offsetWidth ?? 0;
   if (step.offsetLeft < track.scrollLeft + left || step.offsetLeft + step.offsetWidth > track.scrollLeft + track.clientWidth)
     track.scrollLeft = Math.max(0, step.offsetLeft - left - Math.max(0, track.clientWidth - left - step.offsetWidth) / 2);
@@ -111,6 +138,7 @@ export function syncScoreSelection(project) {
   const panel = document.getElementById('pattern-notation');
   const plan = plans.get(panel);
   if (!panel?.open || !plan?.events.length) return;
+  plan.pendingSelection = false;
   const selected = plan.events.find(e => e.id === project.selectedId);
   panel.querySelector('.score-step[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
   panel.querySelector('.score-step[tabindex="0"]')?.setAttribute('tabindex', '-1');
@@ -125,6 +153,21 @@ export function syncScoreSelection(project) {
   edit.innerHTML = controls(selected, plan.events.length);
   if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
   reveal(step);
+}
+
+// Keeping or releasing a step changes no music. A folded panel can retain
+// its rendered staff, so update the label now and defer its controls.
+export function syncScoreLock(project, index) {
+  const panel = document.getElementById('pattern-notation');
+  const plan = plans.get(panel), event = plan?.events[index];
+  if (!event || event.id !== project.events[index]?.id) return;
+  event.locked = project.events[index].locked;
+  const step = panel.querySelector('#score-step-' + index);
+  const outside = step.classList.contains('score-outside');
+  if (step.hasAttribute('aria-label')) step.setAttribute('aria-label', staffLabel(event, outside));
+  else step.querySelector('b').textContent = stepWords(event, plan).when + statusText(event, outside);
+  if (panel.open) syncScoreSelection(project);
+  else plan.pendingSelection = true;
 }
 
 export function followScore(id) {
@@ -164,7 +207,8 @@ export function mountNotation({ project, commit, notify, open, range }) {
       const current = project(), plan = scorePlan(current);
       plans.set(details, plan);
       details.insertAdjacentHTML('beforeend', scoreView(current, range, plan));
-    } else if (details.querySelector('.score-step[aria-pressed="true"]')?.dataset.scoreId !== project().selectedId) {
+    } else if (plans.get(details)?.pendingSelection ||
+               details.querySelector('.score-step[aria-pressed="true"]')?.dataset.scoreId !== project().selectedId) {
       syncScoreSelection(project());
     }
     const playing = document.querySelector('.event-card.playing');
@@ -192,15 +236,22 @@ export function mountNotation({ project, commit, notify, open, range }) {
   }
   details.onchange = event => {
     if (event.target.id === 'score-length') edit('length', Number(event.target.value));
+    if (event.target.id === 'score-print-layout')
+      details.querySelector('#score-print-tab-label').hidden = event.target.value === 'words';
   };
   details.onclick = event => {
     if (document.body.classList.contains('recalling-hidden')) return;
-    if (event.target.id === 'score-tab') {
+    if (event.target.id === 'score-tab' || event.target.id === 'score-words') {
       const plan = plans.get(details), current = project();
       const selected = plan.events.find(e => e.id === current.selectedId);
-      showTab = !showTab;
-      event.target.setAttribute('aria-pressed', String(showTab));
-      details.querySelector('#score-tab-key').hidden = !showTab;
+      if (event.target.id === 'score-words') showWords = !showWords;
+      else { showTab = showWords || !showTab; showWords = false; }
+      details.querySelector('#score-tab').setAttribute('aria-pressed', String(showTab && !showWords));
+      details.querySelector('#score-words').setAttribute('aria-pressed', String(showWords));
+      details.querySelector('#score-print-layout').value = showWords ? 'words' : 'music';
+      details.querySelector('#score-print-tab-label').hidden = showWords;
+      details.querySelector('#score-tab-key').hidden = !showTab || showWords;
+      details.querySelector('#score-words-key').hidden = !showWords;
       details.querySelector('#score-music').innerHTML = paper(plan, selected, range);
       draw();
       return;
@@ -226,7 +277,9 @@ export function mountNotation({ project, commit, notify, open, range }) {
     if (!event.target.classList.contains('score-step')) return;
     const steps = details.querySelectorAll('.score-step');
     const index = Number(event.target.dataset.stepJump);
-    const position = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: steps.length - 1 }[event.key];
+    const keys = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: steps.length - 1 };
+    if (showWords) Object.assign(keys, { ArrowDown: index + 1, ArrowUp: index - 1 });
+    const position = keys[event.key];
     if (position === undefined) return;
     event.preventDefault();
     const target = steps[position];

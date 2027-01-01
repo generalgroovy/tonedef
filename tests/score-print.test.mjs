@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { clone, createNote, defaultProject, emptyEvent, validateProject } from '../src/model.js';
-import { scorePlan } from '../src/score.js';
+import { scorePlan, stepWords } from '../src/score.js';
 import { printSystems, staffLayout } from '../src/staff.js';
 import { scorePrintMarkup } from '../src/print-score.js';
 
@@ -110,5 +110,71 @@ test('128 twelve-string chords wrap into complete printable systems without chan
   assert.equal(html.match(/quarter notes\/min/g).length, lines);
   assert.equal(html.match(/data-tab-string="12"/g).length, 128);
   assert.doesNotMatch(html, /NaN|Infinity|undefined/);
+  const words = scorePrintMarkup(p, { words: true });
+  assert.equal(words.match(/data-word-step=/g).length, 128);
+  assert.equal(words.match(/String 12, open/g).length, 128);
+  assert.doesNotMatch(words, /NaN|Infinity|undefined|<svg/);
   assert.deepEqual(p, before);
+});
+
+test('A natural cancels a sharp across a printed line, and an invisible custom note never sets one', () => {
+  const p = notes(96,96,96);
+  p.events[0].notes[0] = { ...createNote('s1',4), spelling:'C#3' };
+  const lines = printSystems(scorePlan(p), { printWidth: 140 });
+  assert.match(lines[1].svg, /data-accidental="♮"/);
+  assert.doesNotMatch(lines[2].svg, /data-accidental="♮"/);
+  p.events[0].duration = 5;
+  p.events[1].notes[0] = { ...createNote('s1',4), spelling:'C#3' };
+  const { svg } = staffLayout(scorePlan(p));
+  assert.match(svg, />5t</);
+  assert.equal(svg.match(/data-accidental="♯"/g).length, 1);
+  assert.equal(svg.match(/data-accidental="♮"/g).length, 1);
+});
+
+test('A 4/4 syncopation across beat three shows two tied halves of the step, with one written instruction', () => {
+  const p = notes(144,96,144);
+  const plan = scorePlan(p);
+  assert.deepEqual(plan.events[1].fragments.map(f => [f.ticks,f.tieIn,f.tieOut]), [[48,false,true],[48,true,false]]);
+  const text = scorePrintMarkup(p, { words: true, range: { min: 2, max: 2 } });
+  assert.equal(text.match(/data-word-step/g).length, 1);
+  assert.match(text, /Bar 1, pulse 2 \+ half a pulse/);
+  assert.match(text, /Hold for 1 pulse/);
+  assert.doesNotMatch(text, /<svg/);
+});
+
+test('Word directions preserve original picking phase, physical string-to-pitch mapping and capo opens', () => {
+  const p = notes(96,144,48);
+  p.settings.capo = 3;
+  p.settings.meter = '6/8';
+  Object.assign(p.events[1], { kind: 'chord', picking: 'alternate' });
+  p.events[1].notes = [createNote('s0', 5), createNote('s1', 3)];
+  p.events[2] = emptyEvent('rest', 48);
+  const before = clone(p);
+  const plan = scorePlan(validateProject(p));
+  assert.deepEqual(stepWords(plan.events[1], plan), {
+    action: 'Strum up', positions: ['String 5, open at capo 3 (C 3)', 'String 6, fret 5 (A 2)'],
+    timing: 'Hold for 1 pulse', when: 'Bar 1, pulse 1 + two thirds of a pulse',
+  });
+  const text = scorePrintMarkup(p, { words: true, range: {min:2,max:3} });
+  assert.match(text, /Strum up/);
+  assert.match(text, /In 6\/8, that lasts a dotted quarter note/);
+  assert.match(text, /Stay silent for one third of a pulse/);
+  assert.doesNotMatch(text, /data-word-step="1"/);
+  assert.deepEqual(p, before);
+});
+
+test('Words retain tiny and long durations, accidental names, escaped titles and one row per held step', () => {
+  const p = notes(1,1536,1536);
+  p.title = '<script>Title</script>';
+  p.events[0].notes[0] = { ...createNote('s1',4), spelling:'Db3' };
+  p.events[2] = emptyEvent('rest', 1536);
+  const text = scorePrintMarkup(p, { words: true });
+  assert.match(text, /1 tick \(96 per pulse\)/);
+  assert.match(text, /D flat 3/);
+  assert.match(text, /Hold for 16 pulses/);
+  assert.match(text, /Stay silent for 16 pulses/);
+  assert.equal(text.match(/data-word-step/g).length, 3);
+  assert.match(text, /&lt;script&gt;Title/);
+  const staff = scorePrintMarkup(p);
+  assert.match(staff, /continues on line/);
 });
