@@ -17,6 +17,8 @@ import {notationChecks} from './notation-checks.mjs';
 import {revisionChecks} from './revision-checks.mjs';
 import {noteChecks} from './note-checks.mjs';
 import {touchChecks} from './touch-checks.mjs';
+import {buildUpChecks} from './build-up-checks.mjs';
+import {mobileFocusChecks} from './mobile-focus-checks.mjs';
 import {selectionProfile} from './selection-profile.mjs';
 import { createServer } from 'node:http';
 import { mkdir, readFile, writeFile, mkdtemp, rm } from 'node:fs/promises';
@@ -736,8 +738,8 @@ try {
     console.log(`PASS ${label}: ${after.pageHeight}px, fretboard ${after.board.width}x${after.board.height}px`);
     await context.close();
   }
-  for (const check of [recallChecks, storageChecks, workflowChecks, practiceWorkflowChecks, historyChecks, soundChecks, accessChecks, handChecks, notationChecks, revisionChecks, noteChecks, touchChecks]) {
-    const width = [handChecks,accessChecks,noteChecks].includes(check) ? '320px-' : check === touchChecks ? 'touch-' : '390x844-';
+  for (const check of [recallChecks, storageChecks, workflowChecks, practiceWorkflowChecks, historyChecks, soundChecks, accessChecks, handChecks, notationChecks, revisionChecks, noteChecks, touchChecks, buildUpChecks, mobileFocusChecks]) {
+    const width = [handChecks,accessChecks,noteChecks,buildUpChecks,mobileFocusChecks].includes(check) ? '320px-' : check === touchChecks ? 'touch-' : '390x844-';
     report.interactions.push({viewport: check === soundChecks ? 'offline-audio' : width + check.name,
       checks: await check(browser, origin, { output })});
     console.log('PASS ' + check.name);

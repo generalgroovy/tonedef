@@ -54,11 +54,17 @@ try {
     assert.doesNotMatch(masked, /in key|outside key|in pattern|C4/i);
     await page.locator('#recall-stop').click();
     await page.locator('#workspace-practice').click();
+    await listen('#build-up', /build up/i);
+    await page.locator('#build-up').click();
+    await listen('#ladder-level', /level/i);
+    await listen('#practice-new', /make pattern/i);
+    await page.locator('#leave-build-up').click();
     await page.locator('#practice-passage > summary').click();
     await listen('#practice-fingering', /fingers/i);
     await listen('#pattern-notation > summary', /sheet music/i);
     await page.locator('#score-summary').click();
     await listen('#score-tab', /tab/i);
+    await listen('#score-words', /words/i);
     await listen('#score-print', /print/i);
   } finally { await browser.close(); }
 } finally { await nvda.stop(); }
