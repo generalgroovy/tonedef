@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultProject, emptyEvent, createNote } from '../src/model.js';
-import { fitsHand, fretDistance, handGuide, handLimits } from '../src/hand.js';
-import { suggestFingering } from '../src/fingering.js';
+import { fingerChange, fitsHand, fretDistance, handGuide, handLimits } from '../src/hand.js';
+import { stepOptions, suggestFingering } from '../src/fingering.js';
 
 function pattern(...shapes) {
   const p = defaultProject();
@@ -93,6 +93,89 @@ test('The position search will not introduce a compact six-note barre when no ba
   const proposal = suggestFingering(p, range);
   assert.equal(handGuide(proposal.project)[0].fingers.length, 1);
   assert.equal(suggestFingering(p, range, handLimits(p.settings, { noBarres: true })).project, null);
+});
+
+test('D and A can share the index through both changes with either display direction, capo and barre preference', () => {
+  const d = [null, null, 0, 2, 3, 2], a = [null, 0, 2, 2, 2, 0];
+  for (const capo of [0, 3]) for (const noBarres of [false, true]) {
+    const p = pattern(...[d, a, d].map(shape => shape.map(f => f === null ? null : f + capo)));
+    Object.assign(p.settings, { capo, leftHanded: !!capo });
+    p.events[1].notes.reverse();
+    p.events[0].locked = true;
+    const saved = structuredClone(p);
+    const line = handGuide(p, handLimits(p.settings, { noBarres }));
+    assert.deepEqual(p, saved);
+    for (const step of line)
+      assert.deepEqual(step.fingers[0], { finger: 1, fret: 2 + capo, strings: ['s3'] });
+    assert.deepEqual(line[1].fingers.map(g => g.strings), [['s3'], ['s2'], ['s4']]);
+    for (let i = 1; i < line.length; i++)
+      assert.deepEqual(fingerChange(line[i - 1], line[i]), { keep: [1], move: [2, 3], lift: [], place: [] });
+  }
+});
+
+test('A repeated grip stays put. A rest, effective open or unsupported grip breaks contact.', () => {
+  const c = [null, 3, 2, 0, 1, 0], am = [null, 0, 2, 2, 1, 0];
+  const line = handGuide(pattern(c, c, am, [], c, [0], c, [1, 12], c));
+  assert.equal(fingerChange(null, line[0]), null);
+  assert.deepEqual(fingerChange(line[0], line[1]), { keep: [1, 2, 3], move: [], lift: [], place: [] });
+  assert.deepEqual(fingerChange(line[1], line[2]), { keep: [1, 2], move: [3], lift: [], place: [] });
+  for (const i of [3, 5]) {
+    assert.deepEqual(fingerChange(line[i - 1], line[i]), { keep: [], move: [], lift: [1, 2, 3], place: [] });
+    assert.equal(fingerChange(line[i], line[i + 1]), null);
+  }
+  assert.equal(fingerChange(line[6], line[7]), null);
+  assert.equal(fingerChange(line[7], line[8]), null);
+});
+
+test('A resized barre, a new finger on the same note and a fret change cannot be called a held contact', () => {
+  const a = { fingers: [
+    { finger: 1, strings: ['s0', 's3', 's4'], fret: 3 },
+    { finger: 2, strings: ['s1'], fret: 4 },
+    { finger: 3, strings: ['s2'], fret: 5 },
+  ] };
+  const b = { fingers: [
+    { finger: 1, strings: ['s3', 's4'], fret: 3 },
+    { finger: 2, strings: ['s1'], fret: 5 },
+    { finger: 4, strings: ['s2'], fret: 5 },
+  ] };
+  assert.deepEqual(fingerChange(a, a).keep, [1, 2, 3]);
+  assert.deepEqual(fingerChange(a, b), { keep: [], move: [1, 2], lift: [3], place: [4] });
+  assert.deepEqual(fingerChange(b, a), { keep: [], move: [1, 2], lift: [4], place: [3] });
+});
+
+test('An unchanged full barre stays down beneath an added note, and repeated grips remain independent', () => {
+  const full = [1, 1, 1, 1, 1, 1], added = [1, 2, 1, 1, 1, 1];
+  const [a, b, c, d, e] = handGuide(pattern(full, added, full, [], []));
+  assert.deepEqual(fingerChange(a, b), { keep: [1], move: [], lift: [], place: [2] });
+  assert.deepEqual(fingerChange(b, c), { keep: [1], move: [], lift: [2], place: [] });
+  assert.deepEqual(a, c);
+  assert.notEqual(a.fingers, c.fingers);
+  assert.notEqual(a.fingers[0].strings, c.fingers[0].strings);
+  assert.notEqual(d.fingers, e.fingers);
+});
+
+test('A smaller fret gap can cost more movement. Both orders preserve pitches, neighbours and the automatic proposal', () => {
+  const p = pattern([null, null, 1], [null, 1, null, 6], [null, null, 1]);
+  p.events[0].locked = p.events[2].locked = true;
+  const saved = structuredClone(p), range = { min: 2, max: 2 };
+  assert.equal(handGuide(p)[1].reason, 'reach');
+  const choices = stepOptions(p, 2);
+  assert.equal(choices.differentWidths, true);
+  assert.equal(choices.count, 2);
+  const lowest = choices.at(0), narrowest = choices.at(0, true);
+  assert.deepEqual(choices.at(1, true), lowest);
+  assert.deepEqual(choices.at(1), narrowest);
+  assert.deepEqual([lowest.after, narrowest.after], [12, 34]);
+  assert.deepEqual([handGuide(lowest.project)[1].width, handGuide(narrowest.project)[1].width], [34, 0]);
+  assert.deepEqual(suggestFingering(p, range).project, lowest.project);
+  const expected = structuredClone(saved);
+  Object.assign(expected.events[1].notes[0], { stringId: 's0', fret: 6 });
+  assert.deepEqual(narrowest.project, expected);
+  assert.deepEqual(p, saved);
+  const small = stepOptions(p, 2, handLimits(p.settings, { maxWidth: 30 }));
+  assert.equal(small.count, 1);
+  assert.equal(small.differentWidths, false);
+  assert.deepEqual(small.at(0), narrowest);
 });
 
 test('Exhaustive five-string shapes fit exactly when a four-finger guide exists and the pressed frets reproduce every note', () => {

@@ -14,7 +14,15 @@ dialog:has(#hand-guide) .modal-close { min-height: 44px; min-width: 44px; }
 #hand-options-nav { margin-block: 8px; align-items: center; text-align: center; }
 #hand-option-count { font-weight: 600; }
 #hand-blocked summary { line-height: 1.4; padding-block: 11px; cursor: pointer; }
-#hand-blocked p, #hand-status { color: var(--muted); }
+#hand-blocked p, #hand-status, .hand-comparison { color: var(--muted); }
+#hand-sort { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+#hand-sort input { width: 20px; height: 20px; accent-color: var(--accent); }
+.hand-cue { border-left: 3px solid var(--accent); padding-left: 10px; margin-block: 8px; line-height: 1.5; }
+.hand-cue summary { padding-block: 10px; cursor: pointer; }
+.hand-cue ol { margin: 0; padding-left: 1.35em; }
+.hand-cue li { margin-block: 6px; }
+.hand-dot.hand-stays { outline: 2px solid var(--focus); outline-offset: 1px; }
+body.large-print #hand-guide .hand-cue ol { font-size: 1.1rem; }
 .hand-steps { grid-template-columns: 44px minmax(0,1fr) 44px; }
 .hand-steps button { padding: 3px; font-size: 1.15rem; }
 .hand-steps button[aria-disabled=true] { opacity: .5; cursor: default; }

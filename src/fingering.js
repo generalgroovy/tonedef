@@ -177,16 +177,24 @@ export function stepOptions(project, step, limits = handLimits(project.settings)
   const options = [];
   visitPositions(event, settings, positionsByPitch(project), (notes, changed) => {
     const candidate = shape(notes, settings.capo);
-    if (candidate.span <= settings.maxSpan && fitsHand(notes, settings.capo, limits))
-      options.push({ notes: notes.slice(), after: score(candidate), changed });
+    if (candidate.span <= settings.maxSpan && fitsHand(notes, settings.capo, limits)) {
+      const width = candidate.span ? heldSpan(notes, settings.capo, limits.scale).width : 0;
+      options.push({ notes: notes.slice(), after: score(candidate), changed, width });
+    }
   });
   if (!options.length) return { count: 0, reason: blockedExample(project, event, limits) };
-  options.sort((a, b) => a.after - b.after || a.changed - b.changed);
+  const movement = (a, b) => a.after - b.after || a.changed - b.changed;
+  options.sort(movement);
+  // A shorter stretch can mean more travel. Offer both orders without
+  // changing the automatic optimizer or cloning the project for every grip.
+  let byWidth;
   return {
     count: options.length,
-    at(index) {
+    differentWidths: options.some(option => option.width !== options[0].width),
+    at(index, shortestFirst = false) {
       if (!Number.isInteger(index) || !options[index]) throw RangeError('Choose an available position.');
-      const { notes, after } = options[index];
+      if (shortestFirst) byWidth ??= options.slice().sort((a, b) => a.width - b.width || movement(a, b));
+      const { notes, after } = (shortestFirst ? byWidth : options)[index];
       const next = clone(project);
       next.events[step - 1].notes.forEach((note, i) => Object.assign(note, notes[i]));
       return { project: validateProject(next), before, after };

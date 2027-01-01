@@ -75,7 +75,51 @@ export function fitsHand(notes, capo, limits) {
   return count <= 4 || (!limits.noBarres && !placements(notes, capo, limits).next().done);
 }
 
-function shapes(notes, capo, limits) {
+// A shared pitch alone is insufficient. A barre that starts or ends on
+// another string needs repositioning even if one of its notes stays put.
+// Interior strings can be fretted higher without moving the barre.
+function contact({ fret, strings }) {
+  return `${fret}:${strings[0]}-${strings.at(-1)}`;
+}
+
+function keptCount(before, after) {
+  let count = 0;
+  for (let f = 1; f <= 4; f++) if (after[f] && before[f] === after[f]) count++;
+  return count;
+}
+
+// Only compare adjacent guide steps. A rest or an open-only step releases
+// the previous grip, even if the hand stays near the same fret.
+export function fingerChange(previous, next) {
+  if (!previous?.fingers.length || previous.reason || !next || next.reason) return null;
+  const keep = next.fingers.filter(b =>
+    previous.fingers.some(a => a.finger === b.finger && contact(a) === contact(b))).map(b => b.finger);
+  const old = previous.fingers.map(g => g.finger);
+  const current = next.fingers.map(g => g.finger);
+  return {
+    keep,
+    lift: old.filter(f => !current.includes(f)),
+    move: current.filter(f => old.includes(f) && !keep.includes(f)),
+    place: current.filter(f => !old.includes(f)),
+  };
+}
+
+// A common three-on-one-fret grip places the index in the middle of
+// three neighboring strings. This lets it stay put between open D and A.
+// Only swap separate fingers on the same fret, never parts of a barre.
+function* teachingPlacements(notes, capo, limits) {
+  for (const fingers of placements(notes, capo, limits)) {
+    yield { fingers, extra: 0 };
+    if (fingers.length !== 3 || fingers[0].finger !== 1 || fingers[1].finger !== 2 ||
+        fingers.some(g => g.strings.length !== 1 || g.fret !== fingers[0].fret)) continue;
+    const [a, b, c] = fingers;
+    const strings = fingers.map(g => Number(g.strings[0].slice(1)));
+    if (strings[1] !== strings[0] + 1 || strings[2] !== strings[1] + 1) continue;
+    yield { fingers: [{ ...a, strings: b.strings }, { ...b, strings: a.strings }, c], extra: 0.1 };
+  }
+}
+
+function shapes(notes, capo, limits, shared) {
   const span = heldSpan(notes, capo, limits.scale);
   if (!span) return { fingers: [], width: 0 };
   const { low, high } = span;
@@ -83,11 +127,11 @@ function shapes(notes, capo, limits) {
   if (!inReach(low, high, limits)) return { fingers: [], width, reason: 'reach' };
 
   const choices = new Map();
-  for (const fingers of placements(notes, capo, limits)) {
+  for (const { fingers, extra } of teachingPlacements(notes, capo, limits)) {
     // One finger per fret is a useful starting point. Penalize deviations
     // and prefer separate fingers when a barre would offer little benefit.
     const base = low - fingers[0].finger + 1;
-    let cost = (fingers[0].finger - 1) * 0.1;
+    let cost = (fingers[0].finger - 1) * 0.1 + extra;
     for (const [i, { finger, fret, strings }] of fingers.entries()) {
       const gap = fret - base + 1 - finger;
       cost += gap > 0 ? gap * 1.4 : -gap;
@@ -99,8 +143,17 @@ function shapes(notes, capo, limits) {
     }
     let anchor = base;
     while (!inReach(anchor, high, limits)) anchor++;
-    if (!choices.has(anchor) || cost < choices.get(anchor).cost)
-      choices.set(anchor, { anchor, cost, fingers });
+    // Two grips in the same position can retain different fingers. Only
+    // distinguish contacts that could recur in either adjacent step.
+    let key = String(anchor);
+    const contacts = [];
+    if (shared.size) for (const group of fingers) {
+      if (!shared.has(group.strings[0]) || !shared.has(group.strings.at(-1))) continue;
+      contacts[group.finger] = contact(group);
+      key += `/${group.finger}:${contacts[group.finger]}`;
+    }
+    if (!choices.has(key) || cost < choices.get(key).cost)
+      choices.set(key, { anchor, cost, fingers, contacts });
   }
   if (!choices.size) {
     // Only blame the no-barres preference when relaxing it actually helps.
@@ -114,21 +167,38 @@ function shapes(notes, capo, limits) {
 // no new position. No action here mutates a note, the picking or the project.
 export function handGuide(project, limits = handLimits(project.settings)) {
   const { capo } = project.settings;
-  const guide = [];
+  const guide = [], grips = new Map();
   let paths = [{ score: 0 }];
-  for (const event of project.events) {
-    const { choices, ...step } = shapes(event.notes, capo, limits);
+  for (const [i, event] of project.events.entries()) {
+    const shared = new Set();
+    for (const neighbor of [project.events[i - 1], project.events[i + 1]]) {
+      if (!neighbor) continue;
+      for (const n of event.notes) {
+        if (n.fret > capo && neighbor.notes.some(m => m.stringId === n.stringId && m.fret === n.fret))
+          shared.add(n.stringId);
+      }
+    }
+    // Repeated chords often share all their options. The local cache
+    // includes which contacts matter to neighboring steps and no note IDs.
+    const signature = event.notes.map(n => `${n.stringId}/${n.fret}${shared.has(n.stringId) ? '*' : ''}`).join(',');
+    if (!grips.has(signature)) grips.set(signature, shapes(event.notes, capo, limits, shared));
+    const { choices, ...step } = grips.get(signature);
     guide.push(step);
-    if (!choices) continue;
+    if (!choices) {
+      step.fingers = [];
+      continue;
+    }
     const next = [];
-    for (const { anchor, cost, fingers } of choices.values()) {
+    for (const { anchor, cost, fingers, contacts } of choices.values()) {
       let best;
       for (const previous of paths) {
         const shift = previous.anchor === undefined ? 0 : anchor - previous.anchor;
-        // A position shift matters more than starting on another finger, but
-        // should not turn an ordinary chord into an awkward set of barres.
-        const score = previous.score + cost + (shift ? 0.5 + 0.35 * Math.abs(shift) : 0);
-        if (!best || score < best.score) best = { previous, anchor, fingers, shift, score, step };
+        // A modest preference for keeping a finger in place, capped
+        // at 1.2 points and never carried across an intervening step.
+        const kept = shared.size && previous.index === i - 1 ? keptCount(previous.contacts, contacts) : 0;
+        const stability = kept ? 0.9 + 0.1 * (kept - 1) : 0;
+        const score = previous.score + cost + (shift ? 0.5 + 0.35 * Math.abs(shift) : 0) - stability;
+        if (!best || score < best.score) best = { previous, anchor, fingers, contacts, shift, score, step, index: i };
       }
       next.push(best);
     }
@@ -136,7 +206,7 @@ export function handGuide(project, limits = handLimits(project.settings)) {
   }
   let end = paths.reduce((best, path) => path.score < best.score ? path : best);
   for (; end.previous; end = end.previous) {
-    end.step.fingers = end.fingers;
+    end.step.fingers = end.fingers.map(g => ({ ...g, strings: g.strings.slice() }));
     end.step.shift = end.shift;
   }
   return guide;

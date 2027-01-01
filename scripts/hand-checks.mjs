@@ -108,6 +108,8 @@ export async function handChecks(browser, origin, { output } = {}) {
     await tap('#passage-selected');
     await tap('#practice-fingering');
     assert.equal(await page.locator('#fingering-apply').count(), 0, 'No automatic change at zero cost');
+    assert.equal(await page.locator('.hand-cue, .hand-stays').count(), 0,
+      'The first step of a selection never assumes a hand position outside it');
     await tap('#hand-alternate');
     assert.match(await page.locator('#hand-one').innerText(), /More estimated movement/);
     assert.match(await guidance(), /fret 8/);
@@ -134,10 +136,46 @@ export async function handChecks(browser, origin, { output } = {}) {
     assert.match(await page.locator('#hand-blocked').innerText(), /outside the visible frets 0–4/);
     assert.equal(await page.locator('#hand-apply-one').count(), 0);
     assert.deepEqual(await current(), original);
+
+    const lesson = await page.evaluate(async () => {
+      const { defaultProject, emptyEvent, createNote } = await import('./src/model.js');
+      const p = defaultProject();
+      const d = [null, null, 0, 2, 3, 2], a = [null, 0, 2, 2, 2, 0], single = [null, null, 1];
+      p.events = [d, a, d, [], single, [null, 1, null, 6], single].map(frets => {
+        const notes = frets.flatMap((f, i) => f === null ? [] : [createNote('s' + i, f)]);
+        return { ...emptyEvent(notes.length > 1 ? 'chord' : notes.length ? 'melody' : 'rest', 96), notes };
+      });
+      p.selectedId = p.events[1].id;
+      localStorage.setItem('tonedef.current.v2', JSON.stringify(p));
+      return p;
+    });
+    await page.reload();
+    await tap('#practice-passage > summary');
+    await tap('#practice-fingering');
+    assert.match(await guidance(), /Keep your index finger in place/);
+    assert.deepEqual(await page.locator('.hand-dot.hand-stays').allTextContents(), ['1']);
+    await page.locator('.hand-cue summary').press('Enter');
+    assert.match(await guidance(), /Move your middle finger from string 1 at fret 2 to string 4 at fret 2/);
+    await checkView('transition');
+    await page.locator('#hand-step').selectOption('4');
+    assert.match(await guidance(), /Release the fretted notes/);
+    await tap('#hand-next');
+    assert.equal(await page.locator('.hand-cue').count(), 0, 'No finger held through a rest');
+    await tap('#hand-next');
+    assert.match(await guidance(), /too far apart/);
+    await tap('#hand-alternate');
+    assert.equal(await page.locator('#hand-short-first').isChecked(), true);
+    assert.match(await guidance(), /All pressed notes share fret 6/);
+    await checkView('shortest');
+    await tap('#hand-short-first');
+    assert.match(await guidance(), /Fret spacing changes/);
+    assert.match(await guidance(), /String 2 · fret 2/);
+    assert.deepEqual(await current(), lesson);
     assert.deepEqual(errors, []);
     return ['narrow mirrored diagram and fretting instructions', 'barres and shorter reach',
       'locked music, keyboard, touch, open string and rest', 'calibration, explicit browser save and reset',
-      'single-chord alternatives, passage, undo and a verified fret-window blocker'];
+      'single-chord alternatives, passage, undo and a verified fret-window blocker',
+      'shared fingers, exact changes, rests and sorting by fret spacing'];
   } finally {
     await page.close();
   }
